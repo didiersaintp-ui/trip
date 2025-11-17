@@ -1,18 +1,106 @@
 # MaaS Mobile Application
 
-Mobility as a Service (MaaS) - A comprehensive React Native mobile application for multimodal transportation planning and booking.
+Application mobile React Native **ultra-professionnelle** pour la plateforme MaaS (Mobility as a Service).
 
-## Features
+**🎯 Qualité production | ✨ UX parfaite | 📴 Offline-first | 🔒 Sécurisé**
 
-- **Multimodal Route Planning**: Search and compare routes across different transport modes (bus, metro, train, bike, walking, etc.)
-- **Real-time Information**: Live departure times, delays, and occupancy data
-- **Booking & Payment**: In-app ticket booking with Stripe integration
-- **Digital Tickets**: QR code-based tickets for easy boarding
-- **User Profiles**: Save favorite locations and preferences
-- **Push Notifications**: Real-time alerts for delays, platform changes, and promotions
-- **Offline Support**: Cached data for offline access
-- **Accessibility**: WCAG-compliant UI with support for screen readers
-- **Multi-language**: French and English support
+## ⭐ Caractéristiques principales
+
+### 🎨 UX & Interface
+- **Design moderne et intuitif** avec animations Lottie fluides
+- **Mode sombre/clair** automatique ou manuel
+- **Internationalisation** complète (FR/EN) avec i18next
+- **Accessibilité** optimisée (VoiceOver, TalkBack, contraste élevé)
+- **Animations natives** avec Reanimated pour 60 FPS
+- **Skeleton screens** pour les états de chargement
+- **Error boundaries** pour une gestion d'erreurs élégante
+- **Haptic feedback** sur toutes les interactions importantes
+- **Pull-to-refresh** sur toutes les listes
+
+### 🗺️ Carte & Recherche
+- **Carte interactive MapLibre** avec clustering intelligent des POI
+- **Géolocalisation** en temps réel avec permissions handling
+- **Autocomplete** avec debounce pour la recherche optimisée
+- **Suggestions intelligentes** (lieux fréquents, favoris)
+- **Affichage positions véhicules** en temps réel via WebSocket
+
+### 🚌 Itinéraires & Navigation
+- **Comparaison visuelle** des itinéraires avec graphiques
+- **Affichage temps réel** des retards et perturbations
+- **Indicateurs visuels** (CO2, prix, confort, accessibilité PMR)
+- **Tri par critère** (prix, durée, émissions, départ)
+- **Favoris** avec synchronisation cloud
+- **Partage d'itinéraire** via toutes les apps
+- **Timeline détaillée** avec icônes modes
+- **Carte du trajet** avec tracé polyline
+- **Alertes perturbations** en temps réel
+- **Info affluence** prévue
+- **Guidage pas à pas** en temps réel
+
+### 🧭 Navigation Guidée
+- **Instructions pas à pas** avec geofencing
+- **Notifications** avant chaque étape
+- **Vibration** aux changements importants
+- **Alerte de déviation** du trajet
+- **Calcul ETA** dynamique
+- **Bouton "Signaler un problème"**
+- **Instructions vocales** (optionnel)
+
+### 💳 Réservation & Paiement
+- **Sélection passagers** avec tarifs dynamiques
+- **Gestion des réductions** et codes promo
+- **Sélection de siège** (si applicable)
+- **Intégration Stripe** complète et sécurisée
+- **Apple Pay / Google Pay** support natif
+- **Gestion cartes enregistrées** (stockage sécurisé)
+- **Validation PCI-DSS**
+- **Retry automatique** en cas d'échec
+- **QR code** grand format pour l'embarquement
+- **Apple Wallet / Google Wallet** intégration
+
+### 🔔 Notifications Intelligentes
+- **Rappel 30 min avant départ** configurable
+- **Alerte retard** sur la ligne
+- **Alerte changement de quai**
+- **Suggestion itinéraire alternatif** si perturbation
+- **Alerte affluence** élevée
+- **Deep linking** vers les écrans pertinents
+- **Topics par ligne/arrêt**
+- **Silent notifications** pour sync en arrière-plan
+- **Badge count** management
+
+### 📴 Mode Offline
+- **Cache intelligent** des dernières recherches
+- **Itinéraires favoris** disponibles offline
+- **Données cartographiques** en cache
+- **Horaires fréquents** stockés localement
+- **Queue d'actions offline** avec retry automatique
+- **Détection réseau** temps réel
+- **Indicateur** offline/online dans l'UI
+- **Synchronisation** automatique au retour en ligne
+
+### ⭐ Favoris Intelligents
+- **Détection automatique** domicile/travail
+- **Suggestions selon l'heure** (matin = bureau, soir = domicile)
+- **Lieux fréquents** détectés automatiquement
+- **Synchronisation cloud**
+- **Widgets** (si possible sur la plateforme)
+
+### 📊 Historique & Statistiques
+- **Liste complète** des trajets passés
+- **Statistiques détaillées** (km, temps, CO2, coût)
+- **CO2 économisé** vs. voiture
+- **Calories brûlées** (estimation marche)
+- **Graphiques mensuels** interactifs
+- **Export CSV** complet
+- **Modes les plus utilisés**
+
+### ♿ Accessibilité
+- **VoiceOver / TalkBack** complet sur tous les éléments
+- **Texte agrandissable** avec tailles système
+- **Contraste élevé** en option
+- **Navigation clavier** complète
+- **Hints vocaux** pour actions complexes
 
 ## Tech Stack
 

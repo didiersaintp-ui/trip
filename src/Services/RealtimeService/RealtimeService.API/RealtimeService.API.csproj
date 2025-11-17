@@ -26,6 +26,7 @@
   <ItemGroup>
     <ProjectReference Include="..\RealtimeService.Application\RealtimeService.Application.csproj" />
     <ProjectReference Include="..\RealtimeService.Infrastructure\RealtimeService.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\Common\Common.csproj" />
   </ItemGroup>
 
 </Project>

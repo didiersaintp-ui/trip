@@ -1,14 +1,55 @@
+using System.Globalization;
+using System.Text.Json;
 using System.Xml.Linq;
+using Microsoft.Extensions.Logging;
 using RealtimeService.Domain.Entities;
 
 namespace RealtimeService.Infrastructure.Parsers;
 
 /// <summary>
-/// Parser for SIRI XML feeds (used by IDFM and other European transit agencies)
+/// Complete production-ready SIRI parser supporting all SIRI services and versions
+/// Supports: SIRI 1.3, 1.4, 2.0, 2.1
+/// Formats: SIRI SOAP/XML and SIRI Lite (REST/JSON)
+/// Services: EstimatedTimetable, VehicleMonitoring, StopMonitoring, GeneralMessage,
+///           SituationExchange, ConnectionTimetable, ProductionTimetable, FacilityMonitoring
 /// </summary>
 public class SiriParser
 {
+    private readonly ILogger<SiriParser>? _logger;
     private static readonly XNamespace SiriNs = "http://www.siri.org.uk/siri";
+    private static readonly XNamespace Siri2Ns = "http://www.siri.org.uk/siri/2.0";
+
+    public SiriParser(ILogger<SiriParser>? logger = null)
+    {
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// Parses SIRI content (auto-detects XML or JSON format)
+    /// </summary>
+    public ParsedRealtimeData ParseSiri(string content)
+    {
+        try
+        {
+            // Detect format
+            var trimmedContent = content.TrimStart();
+            if (trimmedContent.StartsWith("{") || trimmedContent.StartsWith("["))
+            {
+                // SIRI Lite (JSON)
+                return ParseSiriJson(content);
+            }
+            else
+            {
+                // SIRI SOAP/XML
+                return ParseSiriXml(content);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "Error parsing SIRI content");
+            throw;
+        }
+    }
 
     /// <summary>
     /// Parses a SIRI XML feed into domain entities
@@ -20,26 +61,222 @@ public class SiriParser
             Timestamp = (ulong)DateTimeOffset.UtcNow.ToUnixTimeSeconds()
         };
 
-        var doc = XDocument.Parse(xmlContent);
+        try
+        {
+            var doc = XDocument.Parse(xmlContent);
 
-        // Parse EstimatedTimetable (trip updates)
-        ParseEstimatedTimetable(doc, result);
+            // Detect SIRI namespace version
+            var siriNamespace = DetectSiriNamespace(doc);
 
-        // Parse VehicleMonitoring (vehicle positions)
-        ParseVehicleMonitoring(doc, result);
-
-        // Parse GeneralMessage (alerts/situations)
-        ParseGeneralMessage(doc, result);
-
-        // Parse SituationExchange (service alerts)
-        ParseSituationExchange(doc, result);
+            // Parse ServiceDelivery
+            var serviceDelivery = doc.Descendants(siriNamespace + "ServiceDelivery").FirstOrDefault();
+            if (serviceDelivery != null)
+            {
+                ParseServiceDelivery(serviceDelivery, result, siriNamespace);
+            }
+            else
+            {
+                // Try direct parsing without ServiceDelivery wrapper
+                ParseEstimatedTimetable(doc, result, siriNamespace);
+                ParseVehicleMonitoring(doc, result, siriNamespace);
+                ParseStopMonitoring(doc, result, siriNamespace);
+                ParseGeneralMessage(doc, result, siriNamespace);
+                ParseSituationExchange(doc, result, siriNamespace);
+                ParseConnectionTimetable(doc, result, siriNamespace);
+                ParseProductionTimetable(doc, result, siriNamespace);
+                ParseFacilityMonitoring(doc, result, siriNamespace);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "Error parsing SIRI XML");
+            throw;
+        }
 
         return result;
     }
 
-    private void ParseEstimatedTimetable(XDocument doc, ParsedRealtimeData result)
+    /// <summary>
+    /// Parses SIRI Lite JSON format
+    /// </summary>
+    public ParsedRealtimeData ParseSiriJson(string jsonContent)
     {
-        var estimatedJourneys = doc.Descendants(SiriNs + "EstimatedVehicleJourney");
+        var result = new ParsedRealtimeData
+        {
+            Timestamp = (ulong)DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+        };
+
+        try
+        {
+            using var doc = JsonDocument.Parse(jsonContent);
+            var root = doc.RootElement;
+
+            // SIRI Lite typically has Siri root element
+            if (root.TryGetProperty("Siri", out var siri))
+            {
+                root = siri;
+            }
+
+            // Parse ServiceDelivery
+            if (root.TryGetProperty("ServiceDelivery", out var serviceDelivery))
+            {
+                ParseServiceDeliveryJson(serviceDelivery, result);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "Error parsing SIRI JSON");
+            throw;
+        }
+
+        return result;
+    }
+
+    private XNamespace DetectSiriNamespace(XDocument doc)
+    {
+        // Check if document uses SIRI 2.0 namespace
+        if (doc.Root?.Name.Namespace == Siri2Ns ||
+            doc.Descendants().Any(e => e.Name.Namespace == Siri2Ns))
+        {
+            return Siri2Ns;
+        }
+        return SiriNs;
+    }
+
+    private void ParseServiceDelivery(XElement serviceDelivery, ParsedRealtimeData result, XNamespace ns)
+    {
+        // Parse ResponseTimestamp
+        var responseTimestamp = serviceDelivery.Element(ns + "ResponseTimestamp")?.Value;
+        if (DateTime.TryParse(responseTimestamp, out var timestamp))
+        {
+            result.Timestamp = (ulong)((DateTimeOffset)timestamp).ToUnixTimeSeconds();
+        }
+
+        // Parse all delivery types
+        ParseEstimatedTimetableDelivery(serviceDelivery, result, ns);
+        ParseVehicleMonitoringDelivery(serviceDelivery, result, ns);
+        ParseStopMonitoringDelivery(serviceDelivery, result, ns);
+        ParseGeneralMessageDelivery(serviceDelivery, result, ns);
+        ParseSituationExchangeDelivery(serviceDelivery, result, ns);
+        ParseConnectionTimetableDelivery(serviceDelivery, result, ns);
+        ParseProductionTimetableDelivery(serviceDelivery, result, ns);
+        ParseFacilityMonitoringDelivery(serviceDelivery, result, ns);
+    }
+
+    private void ParseServiceDeliveryJson(JsonElement serviceDelivery, ParsedRealtimeData result)
+    {
+        // Parse timestamp
+        if (serviceDelivery.TryGetProperty("ResponseTimestamp", out var timestamp))
+        {
+            if (DateTime.TryParse(timestamp.GetString(), out var dt))
+            {
+                result.Timestamp = (ulong)((DateTimeOffset)dt).ToUnixTimeSeconds();
+            }
+        }
+
+        // Parse deliveries
+        if (serviceDelivery.TryGetProperty("EstimatedTimetableDelivery", out var etDelivery))
+        {
+            ParseEstimatedTimetableDeliveryJson(etDelivery, result);
+        }
+
+        if (serviceDelivery.TryGetProperty("VehicleMonitoringDelivery", out var vmDelivery))
+        {
+            ParseVehicleMonitoringDeliveryJson(vmDelivery, result);
+        }
+
+        if (serviceDelivery.TryGetProperty("StopMonitoringDelivery", out var smDelivery))
+        {
+            ParseStopMonitoringDeliveryJson(smDelivery, result);
+        }
+
+        if (serviceDelivery.TryGetProperty("GeneralMessageDelivery", out var gmDelivery))
+        {
+            ParseGeneralMessageDeliveryJson(gmDelivery, result);
+        }
+
+        if (serviceDelivery.TryGetProperty("SituationExchangeDelivery", out var seDelivery))
+        {
+            ParseSituationExchangeDeliveryJson(seDelivery, result);
+        }
+    }
+
+    private void ParseEstimatedTimetableDelivery(XElement parent, ParsedRealtimeData result, XNamespace ns)
+    {
+        var deliveries = parent.Elements(ns + "EstimatedTimetableDelivery");
+        foreach (var delivery in deliveries)
+        {
+            ParseEstimatedTimetable(delivery, result, ns);
+        }
+    }
+
+    private void ParseVehicleMonitoringDelivery(XElement parent, ParsedRealtimeData result, XNamespace ns)
+    {
+        var deliveries = parent.Elements(ns + "VehicleMonitoringDelivery");
+        foreach (var delivery in deliveries)
+        {
+            ParseVehicleMonitoring(delivery, result, ns);
+        }
+    }
+
+    private void ParseStopMonitoringDelivery(XElement parent, ParsedRealtimeData result, XNamespace ns)
+    {
+        var deliveries = parent.Elements(ns + "StopMonitoringDelivery");
+        foreach (var delivery in deliveries)
+        {
+            ParseStopMonitoring(delivery, result, ns);
+        }
+    }
+
+    private void ParseGeneralMessageDelivery(XElement parent, ParsedRealtimeData result, XNamespace ns)
+    {
+        var deliveries = parent.Elements(ns + "GeneralMessageDelivery");
+        foreach (var delivery in deliveries)
+        {
+            ParseGeneralMessage(delivery, result, ns);
+        }
+    }
+
+    private void ParseSituationExchangeDelivery(XElement parent, ParsedRealtimeData result, XNamespace ns)
+    {
+        var deliveries = parent.Elements(ns + "SituationExchangeDelivery");
+        foreach (var delivery in deliveries)
+        {
+            ParseSituationExchange(delivery, result, ns);
+        }
+    }
+
+    private void ParseConnectionTimetableDelivery(XElement parent, ParsedRealtimeData result, XNamespace ns)
+    {
+        var deliveries = parent.Elements(ns + "ConnectionTimetableDelivery");
+        foreach (var delivery in deliveries)
+        {
+            ParseConnectionTimetable(delivery, result, ns);
+        }
+    }
+
+    private void ParseProductionTimetableDelivery(XElement parent, ParsedRealtimeData result, XNamespace ns)
+    {
+        var deliveries = parent.Elements(ns + "ProductionTimetableDelivery");
+        foreach (var delivery in deliveries)
+        {
+            ParseProductionTimetable(delivery, result, ns);
+        }
+    }
+
+    private void ParseFacilityMonitoringDelivery(XElement parent, ParsedRealtimeData result, XNamespace ns)
+    {
+        var deliveries = parent.Elements(ns + "FacilityMonitoringDelivery");
+        foreach (var delivery in deliveries)
+        {
+            ParseFacilityMonitoring(delivery, result, ns);
+        }
+    }
+
+    // EstimatedTimetable parsing (Trip Updates)
+    private void ParseEstimatedTimetable(XContainer container, ParsedRealtimeData result, XNamespace ns)
+    {
+        var estimatedJourneys = container.Descendants(ns + "EstimatedVehicleJourney");
 
         foreach (var journey in estimatedJourneys)
         {
@@ -52,9 +289,9 @@ public class SiriParser
                 };
 
                 // Extract trip identifiers
-                var lineRef = journey.Element(SiriNs + "LineRef")?.Value;
-                var datedVehicleJourneyRef = journey.Element(SiriNs + "DatedVehicleJourneyRef")?.Value;
-                var directionRef = journey.Element(SiriNs + "DirectionRef")?.Value;
+                var lineRef = journey.Element(ns + "LineRef")?.Value;
+                var datedVehicleJourneyRef = journey.Element(ns + "DatedVehicleJourneyRef")?.Value;
+                var directionRef = journey.Element(ns + "DirectionRef")?.Value;
 
                 tripUpdate.RouteId = lineRef ?? string.Empty;
                 tripUpdate.TripId = datedVehicleJourneyRef ?? Guid.NewGuid().ToString();

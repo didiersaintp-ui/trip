@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BenchmarkDotNet" Version="0.13.12" />
+    <PackageReference Include="BenchmarkDotNet.Diagnostics.Windows" Version="0.13.12" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Services/RoutingService/RoutingService.Infrastructure/RoutingService.Infrastructure.csproj" />
+    <ProjectReference Include="../../src/Services/DataImport/DataImport.Infrastructure/DataImport.Infrastructure.csproj" />
+    <ProjectReference Include="../../src/Services/BookingService/BookingService.Infrastructure/BookingService.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -11,6 +11,7 @@
   <ItemGroup>
     <ProjectReference Include="../DataIngestor.Application/DataIngestor.Application.csproj" />
     <ProjectReference Include="../DataIngestor.Infrastructure/DataIngestor.Infrastructure.csproj" />
+    <ProjectReference Include="../../../BuildingBlocks/Common/Common.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -199,6 +199,313 @@ public sealed class GtfsParserService : IGtfsParserService
                 trip.AddStopTime(stopTime);
             }
 
+            // Read calendar.txt (optional - but one of calendar.txt or calendar_dates.txt is required)
+            var calendarEntry = archive.GetEntry("calendar.txt");
+            if (calendarEntry != null)
+            {
+                var calendars = await ReadCsvFileAsync<GtfsCalendar>(calendarEntry, cancellationToken);
+                foreach (var calendarData in calendars)
+                {
+                    var calendar = Calendar.Create(
+                        network.Id,
+                        calendarData.ServiceId,
+                        calendarData.Monday == 1,
+                        calendarData.Tuesday == 1,
+                        calendarData.Wednesday == 1,
+                        calendarData.Thursday == 1,
+                        calendarData.Friday == 1,
+                        calendarData.Saturday == 1,
+                        calendarData.Sunday == 1,
+                        ParseGtfsDate(calendarData.StartDate),
+                        ParseGtfsDate(calendarData.EndDate));
+
+                    network.AddCalendar(calendar);
+                }
+                _logger.LogInformation("Parsed {Count} calendar entries", calendars.Count);
+            }
+
+            // Read calendar_dates.txt (optional)
+            var calendarDatesEntry = archive.GetEntry("calendar_dates.txt");
+            if (calendarDatesEntry != null)
+            {
+                var calendarDates = await ReadCsvFileAsync<GtfsCalendarDate>(calendarDatesEntry, cancellationToken);
+                foreach (var calendarDateData in calendarDates)
+                {
+                    var calendarDate = CalendarDate.Create(
+                        network.Id,
+                        calendarDateData.ServiceId,
+                        ParseGtfsDate(calendarDateData.Date),
+                        calendarDateData.ExceptionType);
+
+                    network.AddCalendarDate(calendarDate);
+                }
+                _logger.LogInformation("Parsed {Count} calendar date exceptions", calendarDates.Count);
+            }
+
+            // Read shapes.txt (optional)
+            var shapesEntry = archive.GetEntry("shapes.txt");
+            if (shapesEntry != null)
+            {
+                var shapes = await ReadCsvFileAsync<GtfsShape>(shapesEntry, cancellationToken);
+                foreach (var shapeData in shapes)
+                {
+                    var shape = Shape.Create(
+                        network.Id,
+                        shapeData.ShapeId,
+                        shapeData.ShapePtLat,
+                        shapeData.ShapePtLon,
+                        shapeData.ShapePtSequence,
+                        shapeData.ShapeDistTraveled);
+
+                    network.AddShape(shape);
+                }
+                _logger.LogInformation("Parsed {Count} shape points", shapes.Count);
+            }
+
+            // Read frequencies.txt (optional)
+            var frequenciesEntry = archive.GetEntry("frequencies.txt");
+            if (frequenciesEntry != null)
+            {
+                var frequencies = await ReadCsvFileAsync<GtfsFrequency>(frequenciesEntry, cancellationToken);
+                foreach (var frequencyData in frequencies)
+                {
+                    if (!tripDictionary.TryGetValue(frequencyData.TripId, out var trip))
+                    {
+                        _logger.LogWarning("Trip not found for frequency: {TripId}", frequencyData.TripId);
+                        continue;
+                    }
+
+                    var frequency = Frequency.Create(
+                        network.Id,
+                        trip.Id,
+                        frequencyData.TripId,
+                        ParseGtfsTime(frequencyData.StartTime),
+                        ParseGtfsTime(frequencyData.EndTime),
+                        frequencyData.HeadwaySecs,
+                        frequencyData.ExactTimes);
+
+                    network.AddFrequency(frequency);
+                }
+                _logger.LogInformation("Parsed {Count} frequencies", frequencies.Count);
+            }
+
+            // Read transfers.txt (optional)
+            var transfersEntry = archive.GetEntry("transfers.txt");
+            if (transfersEntry != null)
+            {
+                var transfers = await ReadCsvFileAsync<GtfsTransfer>(transfersEntry, cancellationToken);
+                foreach (var transferData in transfers)
+                {
+                    if (!stopDictionary.TryGetValue(transferData.FromStopId, out var fromStop) ||
+                        !stopDictionary.TryGetValue(transferData.ToStopId, out var toStop))
+                    {
+                        _logger.LogWarning("Stop not found for transfer: {FromStopId} -> {ToStopId}",
+                            transferData.FromStopId, transferData.ToStopId);
+                        continue;
+                    }
+
+                    var transfer = Transfer.Create(
+                        network.Id,
+                        fromStop.Id,
+                        transferData.FromStopId,
+                        toStop.Id,
+                        transferData.ToStopId,
+                        transferData.TransferType ?? 0,
+                        transferData.MinTransferTime);
+
+                    network.AddTransfer(transfer);
+                }
+                _logger.LogInformation("Parsed {Count} transfers", transfers.Count);
+            }
+
+            // Read pathways.txt (optional)
+            var pathwaysEntry = archive.GetEntry("pathways.txt");
+            if (pathwaysEntry != null)
+            {
+                var pathways = await ReadCsvFileAsync<GtfsPathway>(pathwaysEntry, cancellationToken);
+                foreach (var pathwayData in pathways)
+                {
+                    if (!stopDictionary.TryGetValue(pathwayData.FromStopId, out var fromStop) ||
+                        !stopDictionary.TryGetValue(pathwayData.ToStopId, out var toStop))
+                    {
+                        _logger.LogWarning("Stop not found for pathway: {FromStopId} -> {ToStopId}",
+                            pathwayData.FromStopId, pathwayData.ToStopId);
+                        continue;
+                    }
+
+                    var pathway = Pathway.Create(
+                        network.Id,
+                        pathwayData.PathwayId,
+                        fromStop.Id,
+                        pathwayData.FromStopId,
+                        toStop.Id,
+                        pathwayData.ToStopId,
+                        pathwayData.PathwayMode,
+                        pathwayData.IsBidirectional == 1,
+                        pathwayData.Length,
+                        pathwayData.TraversalTime,
+                        pathwayData.StairCount,
+                        pathwayData.MaxSlope,
+                        pathwayData.MinWidth,
+                        pathwayData.SignpostedAs,
+                        pathwayData.ReversedSignpostedAs);
+
+                    network.AddPathway(pathway);
+                }
+                _logger.LogInformation("Parsed {Count} pathways", pathways.Count);
+            }
+
+            // Read levels.txt (optional)
+            var levelsEntry = archive.GetEntry("levels.txt");
+            if (levelsEntry != null)
+            {
+                var levels = await ReadCsvFileAsync<GtfsLevel>(levelsEntry, cancellationToken);
+                foreach (var levelData in levels)
+                {
+                    var level = Level.Create(
+                        network.Id,
+                        levelData.LevelId,
+                        levelData.LevelIndex,
+                        levelData.LevelName);
+
+                    network.AddLevel(level);
+                }
+                _logger.LogInformation("Parsed {Count} levels", levels.Count);
+            }
+
+            // Read feed_info.txt (optional)
+            var feedInfoEntry = archive.GetEntry("feed_info.txt");
+            if (feedInfoEntry != null)
+            {
+                var feedInfos = await ReadCsvFileAsync<GtfsFeedInfo>(feedInfoEntry, cancellationToken);
+                if (feedInfos.Any())
+                {
+                    var feedInfoData = feedInfos.First();
+                    var feedInfo = FeedInfo.Create(
+                        network.Id,
+                        feedInfoData.FeedPublisherName,
+                        feedInfoData.FeedPublisherUrl,
+                        feedInfoData.FeedLang,
+                        feedInfoData.DefaultLang,
+                        !string.IsNullOrWhiteSpace(feedInfoData.FeedStartDate) ? ParseGtfsDate(feedInfoData.FeedStartDate) : null,
+                        !string.IsNullOrWhiteSpace(feedInfoData.FeedEndDate) ? ParseGtfsDate(feedInfoData.FeedEndDate) : null,
+                        feedInfoData.FeedVersion,
+                        feedInfoData.FeedContactEmail,
+                        feedInfoData.FeedContactUrl);
+
+                    network.SetFeedInfo(feedInfo);
+                    _logger.LogInformation("Parsed feed info");
+                }
+            }
+
+            // Read fare_attributes.txt (optional)
+            var fareAttributesEntry = archive.GetEntry("fare_attributes.txt");
+            if (fareAttributesEntry != null)
+            {
+                var fareAttributes = await ReadCsvFileAsync<GtfsFareAttribute>(fareAttributesEntry, cancellationToken);
+                var fareAttributeDictionary = new Dictionary<string, FareAttribute>();
+
+                foreach (var fareAttrData in fareAttributes)
+                {
+                    var fareAttribute = FareAttribute.Create(
+                        network.Id,
+                        fareAttrData.FareId,
+                        fareAttrData.Price,
+                        fareAttrData.CurrencyType,
+                        fareAttrData.PaymentMethod,
+                        fareAttrData.Transfers,
+                        null, // AgencyId can be resolved later if needed
+                        fareAttrData.TransferDuration);
+
+                    network.AddFareAttribute(fareAttribute);
+                    fareAttributeDictionary[fareAttrData.FareId] = fareAttribute;
+                }
+                _logger.LogInformation("Parsed {Count} fare attributes", fareAttributes.Count);
+
+                // Read fare_rules.txt (optional, depends on fare_attributes)
+                var fareRulesEntry = archive.GetEntry("fare_rules.txt");
+                if (fareRulesEntry != null)
+                {
+                    var fareRules = await ReadCsvFileAsync<GtfsFareRule>(fareRulesEntry, cancellationToken);
+                    foreach (var fareRuleData in fareRules)
+                    {
+                        if (!fareAttributeDictionary.TryGetValue(fareRuleData.FareId, out var fareAttribute))
+                        {
+                            _logger.LogWarning("Fare attribute not found: {FareId}", fareRuleData.FareId);
+                            continue;
+                        }
+
+                        Guid? routeId = null;
+                        if (!string.IsNullOrWhiteSpace(fareRuleData.RouteId) &&
+                            routeDictionary.TryGetValue(fareRuleData.RouteId, out var route))
+                        {
+                            routeId = route.Id;
+                        }
+
+                        var fareRule = FareRule.Create(
+                            network.Id,
+                            fareAttribute.Id,
+                            fareRuleData.FareId,
+                            routeId,
+                            fareRuleData.RouteId,
+                            fareRuleData.OriginId,
+                            fareRuleData.DestinationId,
+                            fareRuleData.ContainsId);
+
+                        network.AddFareRule(fareRule);
+                    }
+                    _logger.LogInformation("Parsed {Count} fare rules", fareRules.Count);
+                }
+            }
+
+            // Read attributions.txt (optional)
+            var attributionsEntry = archive.GetEntry("attributions.txt");
+            if (attributionsEntry != null)
+            {
+                var attributions = await ReadCsvFileAsync<GtfsAttribution>(attributionsEntry, cancellationToken);
+                foreach (var attributionData in attributions)
+                {
+                    var attribution = Attribution.Create(
+                        network.Id,
+                        attributionData.OrganizationName,
+                        attributionData.AttributionId,
+                        null, // AgencyId, RouteId, TripId can be resolved later if needed
+                        null,
+                        null,
+                        attributionData.IsProducer,
+                        attributionData.IsOperator,
+                        attributionData.IsAuthority,
+                        attributionData.AttributionUrl,
+                        attributionData.AttributionEmail,
+                        attributionData.AttributionPhone);
+
+                    network.AddAttribution(attribution);
+                }
+                _logger.LogInformation("Parsed {Count} attributions", attributions.Count);
+            }
+
+            // Read translations.txt (optional)
+            var translationsEntry = archive.GetEntry("translations.txt");
+            if (translationsEntry != null)
+            {
+                var translations = await ReadCsvFileAsync<GtfsTranslation>(translationsEntry, cancellationToken);
+                foreach (var translationData in translations)
+                {
+                    var translation = Translation.Create(
+                        network.Id,
+                        translationData.TableName,
+                        translationData.FieldName,
+                        translationData.Language,
+                        translationData.Translation,
+                        translationData.RecordId,
+                        translationData.RecordSubId,
+                        translationData.FieldValue);
+
+                    network.AddTranslation(translation);
+                }
+                _logger.LogInformation("Parsed {Count} translations", translations.Count);
+            }
+
             _logger.LogInformation(
                 "Parsed GTFS feed successfully: {Agencies} agencies, {Routes} routes, {Stops} stops, {Trips} trips",
                 network.Agencies.Count,
@@ -273,6 +580,15 @@ public sealed class GtfsParserService : IGtfsParserService
         var seconds = int.Parse(parts[2]);
 
         return hours * 3600 + minutes * 60 + seconds;
+    }
+
+    private static DateOnly ParseGtfsDate(string dateString)
+    {
+        // GTFS dates are in YYYYMMDD format
+        if (string.IsNullOrWhiteSpace(dateString) || dateString.Length != 8)
+            throw new FormatException($"Invalid date format: {dateString}");
+
+        return DateOnly.ParseExact(dateString, "yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private async Task<List<T>> ReadCsvFileAsync<T>(ZipArchiveEntry entry, CancellationToken cancellationToken)
@@ -368,4 +684,137 @@ internal sealed class GtfsStopTime
     public int? ContinuousDropOff { get; set; }
     public double? ShapeDistTraveled { get; set; }
     public int? Timepoint { get; set; }
+}
+
+internal sealed class GtfsCalendar
+{
+    public string ServiceId { get; set; } = string.Empty;
+    public int Monday { get; set; }
+    public int Tuesday { get; set; }
+    public int Wednesday { get; set; }
+    public int Thursday { get; set; }
+    public int Friday { get; set; }
+    public int Saturday { get; set; }
+    public int Sunday { get; set; }
+    public string StartDate { get; set; } = string.Empty;
+    public string EndDate { get; set; } = string.Empty;
+}
+
+internal sealed class GtfsCalendarDate
+{
+    public string ServiceId { get; set; } = string.Empty;
+    public string Date { get; set; } = string.Empty;
+    public int ExceptionType { get; set; }
+}
+
+internal sealed class GtfsShape
+{
+    public string ShapeId { get; set; } = string.Empty;
+    public double ShapePtLat { get; set; }
+    public double ShapePtLon { get; set; }
+    public int ShapePtSequence { get; set; }
+    public double? ShapeDistTraveled { get; set; }
+}
+
+internal sealed class GtfsFrequency
+{
+    public string TripId { get; set; } = string.Empty;
+    public string StartTime { get; set; } = string.Empty;
+    public string EndTime { get; set; } = string.Empty;
+    public int HeadwaySecs { get; set; }
+    public int? ExactTimes { get; set; }
+}
+
+internal sealed class GtfsTransfer
+{
+    public string FromStopId { get; set; } = string.Empty;
+    public string ToStopId { get; set; } = string.Empty;
+    public int? TransferType { get; set; }
+    public int? MinTransferTime { get; set; }
+    public string? FromRouteId { get; set; }
+    public string? ToRouteId { get; set; }
+    public string? FromTripId { get; set; }
+    public string? ToTripId { get; set; }
+}
+
+internal sealed class GtfsPathway
+{
+    public string PathwayId { get; set; } = string.Empty;
+    public string FromStopId { get; set; } = string.Empty;
+    public string ToStopId { get; set; } = string.Empty;
+    public int PathwayMode { get; set; }
+    public int IsBidirectional { get; set; }
+    public double? Length { get; set; }
+    public int? TraversalTime { get; set; }
+    public int? StairCount { get; set; }
+    public double? MaxSlope { get; set; }
+    public double? MinWidth { get; set; }
+    public string? SignpostedAs { get; set; }
+    public string? ReversedSignpostedAs { get; set; }
+}
+
+internal sealed class GtfsLevel
+{
+    public string LevelId { get; set; } = string.Empty;
+    public double LevelIndex { get; set; }
+    public string? LevelName { get; set; }
+}
+
+internal sealed class GtfsFeedInfo
+{
+    public string FeedPublisherName { get; set; } = string.Empty;
+    public string FeedPublisherUrl { get; set; } = string.Empty;
+    public string FeedLang { get; set; } = string.Empty;
+    public string? DefaultLang { get; set; }
+    public string? FeedStartDate { get; set; }
+    public string? FeedEndDate { get; set; }
+    public string? FeedVersion { get; set; }
+    public string? FeedContactEmail { get; set; }
+    public string? FeedContactUrl { get; set; }
+}
+
+internal sealed class GtfsFareAttribute
+{
+    public string FareId { get; set; } = string.Empty;
+    public decimal Price { get; set; }
+    public string CurrencyType { get; set; } = string.Empty;
+    public int PaymentMethod { get; set; }
+    public int? Transfers { get; set; }
+    public string? AgencyId { get; set; }
+    public int? TransferDuration { get; set; }
+}
+
+internal sealed class GtfsFareRule
+{
+    public string FareId { get; set; } = string.Empty;
+    public string? RouteId { get; set; }
+    public string? OriginId { get; set; }
+    public string? DestinationId { get; set; }
+    public string? ContainsId { get; set; }
+}
+
+internal sealed class GtfsAttribution
+{
+    public string? AttributionId { get; set; }
+    public string? AgencyId { get; set; }
+    public string? RouteId { get; set; }
+    public string? TripId { get; set; }
+    public string OrganizationName { get; set; } = string.Empty;
+    public int? IsProducer { get; set; }
+    public int? IsOperator { get; set; }
+    public int? IsAuthority { get; set; }
+    public string? AttributionUrl { get; set; }
+    public string? AttributionEmail { get; set; }
+    public string? AttributionPhone { get; set; }
+}
+
+internal sealed class GtfsTranslation
+{
+    public string TableName { get; set; } = string.Empty;
+    public string FieldName { get; set; } = string.Empty;
+    public string Language { get; set; } = string.Empty;
+    public string Translation { get; set; } = string.Empty;
+    public string? RecordId { get; set; }
+    public string? RecordSubId { get; set; }
+    public string? FieldValue { get; set; }
 }

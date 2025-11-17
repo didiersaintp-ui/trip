@@ -11,6 +11,18 @@ public sealed class Network : AggregateRoot
     private readonly List<Route> _routes = new();
     private readonly List<Stop> _stops = new();
     private readonly List<Trip> _trips = new();
+    private readonly List<Calendar> _calendars = new();
+    private readonly List<CalendarDate> _calendarDates = new();
+    private readonly List<Shape> _shapes = new();
+    private readonly List<Frequency> _frequencies = new();
+    private readonly List<Transfer> _transfers = new();
+    private readonly List<Pathway> _pathways = new();
+    private readonly List<Level> _levels = new();
+    private readonly List<FareAttribute> _fareAttributes = new();
+    private readonly List<FareRule> _fareRules = new();
+    private readonly List<Translation> _translations = new();
+    private readonly List<Attribution> _attributions = new();
+    private FeedInfo? _feedInfo;
 
     /// <summary>
     /// Network name
@@ -76,6 +88,66 @@ public sealed class Network : AggregateRoot
     /// Trips in this network
     /// </summary>
     public IReadOnlyCollection<Trip> Trips => _trips.AsReadOnly();
+
+    /// <summary>
+    /// Service calendars in this network
+    /// </summary>
+    public IReadOnlyCollection<Calendar> Calendars => _calendars.AsReadOnly();
+
+    /// <summary>
+    /// Calendar date exceptions in this network
+    /// </summary>
+    public IReadOnlyCollection<CalendarDate> CalendarDates => _calendarDates.AsReadOnly();
+
+    /// <summary>
+    /// Shape points in this network
+    /// </summary>
+    public IReadOnlyCollection<Shape> Shapes => _shapes.AsReadOnly();
+
+    /// <summary>
+    /// Frequency-based services in this network
+    /// </summary>
+    public IReadOnlyCollection<Frequency> Frequencies => _frequencies.AsReadOnly();
+
+    /// <summary>
+    /// Transfer rules in this network
+    /// </summary>
+    public IReadOnlyCollection<Transfer> Transfers => _transfers.AsReadOnly();
+
+    /// <summary>
+    /// Pathways in this network (for accessibility)
+    /// </summary>
+    public IReadOnlyCollection<Pathway> Pathways => _pathways.AsReadOnly();
+
+    /// <summary>
+    /// Levels in this network (for accessibility)
+    /// </summary>
+    public IReadOnlyCollection<Level> Levels => _levels.AsReadOnly();
+
+    /// <summary>
+    /// Fare attributes in this network
+    /// </summary>
+    public IReadOnlyCollection<FareAttribute> FareAttributes => _fareAttributes.AsReadOnly();
+
+    /// <summary>
+    /// Fare rules in this network
+    /// </summary>
+    public IReadOnlyCollection<FareRule> FareRules => _fareRules.AsReadOnly();
+
+    /// <summary>
+    /// Translations in this network
+    /// </summary>
+    public IReadOnlyCollection<Translation> Translations => _translations.AsReadOnly();
+
+    /// <summary>
+    /// Attributions in this network
+    /// </summary>
+    public IReadOnlyCollection<Attribution> Attributions => _attributions.AsReadOnly();
+
+    /// <summary>
+    /// Feed information metadata
+    /// </summary>
+    public FeedInfo? FeedInfo => _feedInfo;
 
     private Network() : base()
     {
@@ -202,5 +274,146 @@ public sealed class Network : AggregateRoot
             _trips.Add(trip);
             MarkAsModified();
         }
+    }
+
+    /// <summary>
+    /// Adds a calendar to the network
+    /// </summary>
+    public void AddCalendar(Calendar calendar)
+    {
+        if (!_calendars.Contains(calendar))
+        {
+            _calendars.Add(calendar);
+            MarkAsModified();
+        }
+    }
+
+    /// <summary>
+    /// Adds a calendar date exception to the network
+    /// </summary>
+    public void AddCalendarDate(CalendarDate calendarDate)
+    {
+        if (!_calendarDates.Contains(calendarDate))
+        {
+            _calendarDates.Add(calendarDate);
+            MarkAsModified();
+        }
+    }
+
+    /// <summary>
+    /// Adds a shape point to the network
+    /// </summary>
+    public void AddShape(Shape shape)
+    {
+        if (!_shapes.Contains(shape))
+        {
+            _shapes.Add(shape);
+            MarkAsModified();
+        }
+    }
+
+    /// <summary>
+    /// Adds a frequency to the network
+    /// </summary>
+    public void AddFrequency(Frequency frequency)
+    {
+        if (!_frequencies.Contains(frequency))
+        {
+            _frequencies.Add(frequency);
+            MarkAsModified();
+        }
+    }
+
+    /// <summary>
+    /// Adds a transfer to the network
+    /// </summary>
+    public void AddTransfer(Transfer transfer)
+    {
+        if (!_transfers.Contains(transfer))
+        {
+            _transfers.Add(transfer);
+            MarkAsModified();
+        }
+    }
+
+    /// <summary>
+    /// Adds a pathway to the network
+    /// </summary>
+    public void AddPathway(Pathway pathway)
+    {
+        if (!_pathways.Contains(pathway))
+        {
+            _pathways.Add(pathway);
+            MarkAsModified();
+        }
+    }
+
+    /// <summary>
+    /// Adds a level to the network
+    /// </summary>
+    public void AddLevel(Level level)
+    {
+        if (!_levels.Contains(level))
+        {
+            _levels.Add(level);
+            MarkAsModified();
+        }
+    }
+
+    /// <summary>
+    /// Adds a fare attribute to the network
+    /// </summary>
+    public void AddFareAttribute(FareAttribute fareAttribute)
+    {
+        if (!_fareAttributes.Contains(fareAttribute))
+        {
+            _fareAttributes.Add(fareAttribute);
+            MarkAsModified();
+        }
+    }
+
+    /// <summary>
+    /// Adds a fare rule to the network
+    /// </summary>
+    public void AddFareRule(FareRule fareRule)
+    {
+        if (!_fareRules.Contains(fareRule))
+        {
+            _fareRules.Add(fareRule);
+            MarkAsModified();
+        }
+    }
+
+    /// <summary>
+    /// Adds a translation to the network
+    /// </summary>
+    public void AddTranslation(Translation translation)
+    {
+        if (!_translations.Contains(translation))
+        {
+            _translations.Add(translation);
+            MarkAsModified();
+        }
+    }
+
+    /// <summary>
+    /// Adds an attribution to the network
+    /// </summary>
+    public void AddAttribution(Attribution attribution)
+    {
+        if (!_attributions.Contains(attribution))
+        {
+            _attributions.Add(attribution);
+            MarkAsModified();
+        }
+    }
+
+    /// <summary>
+    /// Sets feed information metadata
+    /// </summary>
+    public void SetFeedInfo(FeedInfo feedInfo)
+    {
+        _feedInfo = feedInfo;
+        MarkAsModified();
     }
 }

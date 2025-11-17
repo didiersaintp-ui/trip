@@ -9,6 +9,8 @@ using BookingService.Infrastructure.Repositories;
 using BookingService.Infrastructure.Services;
 using BookingService.Infrastructure.Services.TransportApiClients;
 using BookingService.Infrastructure.WalletIntegration;
+using BuildingBlocks.Common.Behaviors;
+using BuildingBlocks.Common.Middleware;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using System.Reflection;
@@ -35,11 +37,12 @@ var connectionString = builder.Configuration.GetConnectionString("DefaultConnect
 builder.Services.AddDbContext<BookingDbContext>(options =>
     options.UseNpgsql(connectionString));
 
-// MediatR
+// MediatR with Validation Pipeline
 builder.Services.AddMediatR(cfg =>
 {
     cfg.RegisterServicesFromAssembly(typeof(CreateBookingCommandValidator).Assembly);
     cfg.RegisterServicesFromAssembly(typeof(Program).Assembly);
+    cfg.AddOpenBehavior(typeof(ValidationBehavior<,>));
 });
 
 // FluentValidation
@@ -83,6 +86,9 @@ builder.Services.AddCors(options =>
     });
 });
 
+// Global Exception Handler
+builder.Services.AddGlobalExceptionHandler();
+
 // Logging
 builder.Logging.ClearProviders();
 builder.Logging.AddConsole();
@@ -91,6 +97,9 @@ builder.Logging.AddDebug();
 var app = builder.Build();
 
 // Configure the HTTP request pipeline
+// Global Exception Handler (must be early in pipeline)
+app.UseGlobalExceptionHandler();
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();

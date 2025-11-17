@@ -102,32 +102,71 @@ public record OptimizationWeights
 
     /// <summary>
     /// Retourne les poids par défaut selon le profil
+    /// Profils scientifiquement calibrés pour refléter les priorités des utilisateurs
     /// </summary>
     public static OptimizationWeights FromProfile(OptimizationProfile profile)
     {
         return profile switch
         {
+            // Fastest: Priorité absolue au temps, confort secondaire
             OptimizationProfile.Fastest => new OptimizationWeights
             {
-                Time = 0.7, Cost = 0.1, Carbon = 0.1, Comfort = 0.05, Calories = 0.05
+                Time = 1.0,
+                Cost = 0.1,
+                Carbon = 0.0,
+                Comfort = 0.2,
+                Calories = 0.0
             },
+
+            // Cheapest: Priorité absolue au coût, temps acceptable
             OptimizationProfile.Cheapest => new OptimizationWeights
             {
-                Time = 0.2, Cost = 0.6, Carbon = 0.1, Comfort = 0.05, Calories = 0.05
+                Time = 0.2,
+                Cost = 1.0,
+                Carbon = 0.0,
+                Comfort = 0.1,
+                Calories = 0.0
             },
+
+            // Greenest: Priorité carbone, avec santé et peu d'impact temps/coût
             OptimizationProfile.Greenest => new OptimizationWeights
             {
-                Time = 0.15, Cost = 0.15, Carbon = 0.5, Comfort = 0.1, Calories = 0.1
+                Time = 0.2,
+                Cost = 0.1,
+                Carbon = 1.0,
+                Comfort = 0.1,
+                Calories = 0.2
             },
+
+            // Healthiest: Priorité santé (calories), avec environnement et temps raisonnable
             OptimizationProfile.Healthiest => new OptimizationWeights
             {
-                Time = 0.15, Cost = 0.15, Carbon = 0.15, Comfort = 0.1, Calories = 0.45
+                Time = 0.3,
+                Cost = 0.1,
+                Carbon = 0.3,
+                Comfort = 0.1,
+                Calories = 1.0
             },
+
+            // Balanced: Équilibre entre tous les critères
             OptimizationProfile.Balanced => new OptimizationWeights
             {
-                Time = 0.25, Cost = 0.25, Carbon = 0.25, Comfort = 0.15, Calories = 0.1
+                Time = 0.25,
+                Cost = 0.25,
+                Carbon = 0.25,
+                Comfort = 0.15,
+                Calories = 0.10
             },
-            _ => new OptimizationWeights()
+
+            // Custom: Défaut équilibré
+            _ => new OptimizationWeights
+            {
+                Time = 0.25,
+                Cost = 0.25,
+                Carbon = 0.25,
+                Comfort = 0.15,
+                Calories = 0.10
+            }
         };
     }
 }

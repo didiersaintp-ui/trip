@@ -20,6 +20,7 @@
   <ItemGroup>
     <ProjectReference Include="..\RoutingService.Application\RoutingService.Application.csproj" />
     <ProjectReference Include="..\RoutingService.Infrastructure\RoutingService.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\Common\Common.csproj" />
   </ItemGroup>
 
 </Project>

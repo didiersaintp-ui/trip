@@ -10,6 +10,7 @@
   <ItemGroup>
     <ProjectReference Include="..\GeocodingService.Application\GeocodingService.Application.csproj" />
     <ProjectReference Include="..\GeocodingService.Infrastructure\GeocodingService.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\Common\Common.csproj" />
   </ItemGroup>
 
   <ItemGroup>

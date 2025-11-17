@@ -47,6 +47,9 @@ public static class DependencyInjection
         services.AddScoped<INetexParserService, NetexParserService>();
         services.AddScoped<IGtfsDownloaderService, GtfsDownloaderService>();
 
+        // Add validators
+        services.AddScoped<NeTExValidator>();
+
         // Add HTTP client with Polly retry policy
         services.AddHttpClient<IGtfsDownloaderService, GtfsDownloaderService>()
             .AddPolicyHandler(GetRetryPolicy());

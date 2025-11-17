@@ -21,6 +21,18 @@ public sealed class DataIngestorDbContext : DbContext
     public DbSet<Stop> Stops => Set<Stop>();
     public DbSet<Trip> Trips => Set<Trip>();
     public DbSet<StopTime> StopTimes => Set<StopTime>();
+    public DbSet<Calendar> Calendars => Set<Calendar>();
+    public DbSet<CalendarDate> CalendarDates => Set<CalendarDate>();
+    public DbSet<Shape> Shapes => Set<Shape>();
+    public DbSet<Frequency> Frequencies => Set<Frequency>();
+    public DbSet<Transfer> Transfers => Set<Transfer>();
+    public DbSet<Pathway> Pathways => Set<Pathway>();
+    public DbSet<Level> Levels => Set<Level>();
+    public DbSet<FeedInfo> FeedInfos => Set<FeedInfo>();
+    public DbSet<FareAttribute> FareAttributes => Set<FareAttribute>();
+    public DbSet<FareRule> FareRules => Set<FareRule>();
+    public DbSet<Attribution> Attributions => Set<Attribution>();
+    public DbSet<Translation> Translations => Set<Translation>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -34,6 +46,18 @@ public sealed class DataIngestorDbContext : DbContext
         modelBuilder.ApplyConfiguration(new StopConfiguration());
         modelBuilder.ApplyConfiguration(new TripConfiguration());
         modelBuilder.ApplyConfiguration(new StopTimeConfiguration());
+        modelBuilder.ApplyConfiguration(new CalendarConfiguration());
+        modelBuilder.ApplyConfiguration(new CalendarDateConfiguration());
+        modelBuilder.ApplyConfiguration(new ShapeConfiguration());
+        modelBuilder.ApplyConfiguration(new FrequencyConfiguration());
+        modelBuilder.ApplyConfiguration(new TransferConfiguration());
+        modelBuilder.ApplyConfiguration(new PathwayConfiguration());
+        modelBuilder.ApplyConfiguration(new LevelConfiguration());
+        modelBuilder.ApplyConfiguration(new FeedInfoConfiguration());
+        modelBuilder.ApplyConfiguration(new FareAttributeConfiguration());
+        modelBuilder.ApplyConfiguration(new FareRuleConfiguration());
+        modelBuilder.ApplyConfiguration(new AttributionConfiguration());
+        modelBuilder.ApplyConfiguration(new TranslationConfiguration());
 
         // Set schema
         modelBuilder.HasDefaultSchema("data_ingestor");
