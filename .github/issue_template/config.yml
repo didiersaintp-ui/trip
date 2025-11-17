@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or Discussion
+    url: https://github.com/your-org/maas-platform/discussions
+    about: Ask questions and discuss ideas with the community
+  - name: Security Vulnerability
+    url: https://github.com/your-org/maas-platform/security/advisories/new
+    about: Report a security vulnerability (private disclosure)
+  - name: Documentation
+    url: https://docs.maas.example.com
+    about: View our comprehensive documentation
+  - name: Support
+    url: https://support.maas.example.com
+    about: Get technical support from our team

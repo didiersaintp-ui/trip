@@ -1,0 +1,82 @@
+version: '3.8'
+
+services:
+  realtime-api:
+    build:
+      context: ../../..
+      dockerfile: src/Services/RealtimeService/Dockerfile
+    container_name: realtime-service
+    ports:
+      - "5050:8080"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_URLS=http://+:8080
+      - ConnectionStrings__Redis=redis:6379
+      - ConnectionStrings__RealtimeDb=Host=postgres;Port=5432;Database=realtime_db;Username=postgres;Password=postgres123
+      - GtfsRealtime__EnablePolling=false
+      - Siri__EnablePolling=false
+    depends_on:
+      - redis
+      - postgres
+    networks:
+      - realtime-network
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: realtime-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    command: redis-server --appendonly yes
+    networks:
+      - realtime-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: realtime-postgres
+    ports:
+      - "5433:5432"
+    environment:
+      - POSTGRES_DB=realtime_db
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres123
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - realtime-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis-commander:
+    image: rediscommander/redis-commander:latest
+    container_name: realtime-redis-commander
+    ports:
+      - "8081:8081"
+    environment:
+      - REDIS_HOSTS=local:redis:6379
+    depends_on:
+      - redis
+    networks:
+      - realtime-network
+
+volumes:
+  redis-data:
+    driver: local
+  postgres-data:
+    driver: local
+
+networks:
+  realtime-network:
+    driver: bridge

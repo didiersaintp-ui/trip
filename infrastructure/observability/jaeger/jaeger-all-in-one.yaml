@@ -1,0 +1,143 @@
+---
+# Jaeger All-In-One Deployment for MaaS Platform
+# For production, consider using Jaeger Operator or separate components
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jaeger
+  namespace: monitoring
+  labels:
+    app: jaeger
+    component: tracing
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: jaeger
+  template:
+    metadata:
+      labels:
+        app: jaeger
+        component: tracing
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "14269"
+    spec:
+      containers:
+        - name: jaeger
+          image: jaegertracing/all-in-one:1.51
+          imagePullPolicy: IfNotPresent
+
+          env:
+            - name: COLLECTOR_ZIPKIN_HOST_PORT
+              value: ":9411"
+            - name: COLLECTOR_OTLP_ENABLED
+              value: "true"
+            - name: SPAN_STORAGE_TYPE
+              value: "badger"
+            - name: BADGER_EPHEMERAL
+              value: "false"
+            - name: BADGER_DIRECTORY_VALUE
+              value: "/badger/data"
+            - name: BADGER_DIRECTORY_KEY
+              value: "/badger/key"
+            - name: METRICS_STORAGE_TYPE
+              value: "prometheus"
+            - name: PROMETHEUS_SERVER_URL
+              value: "http://prometheus:9090"
+            - name: PROMETHEUS_QUERY_SUPPORT_SPANMETRICS_CONNECTOR
+              value: "true"
+            - name: QUERY_BASE_PATH
+              value: "/"
+            - name: LOG_LEVEL
+              value: "info"
+
+          ports:
+            # Jaeger UI
+            - name: ui
+              containerPort: 16686
+              protocol: TCP
+            # Jaeger Collector - gRPC
+            - name: grpc
+              containerPort: 14250
+              protocol: TCP
+            # Jaeger Collector - HTTP (Thrift)
+            - name: http-thrift
+              containerPort: 14268
+              protocol: TCP
+            # Jaeger Collector - Zipkin compatible
+            - name: zipkin
+              containerPort: 9411
+              protocol: TCP
+            # Jaeger Agent - Compact Thrift
+            - name: compact
+              containerPort: 6831
+              protocol: UDP
+            # Jaeger Agent - Binary Thrift
+            - name: binary
+              containerPort: 6832
+              protocol: UDP
+            # Jaeger Admin Port
+            - name: admin
+              containerPort: 14269
+              protocol: TCP
+            # OTLP gRPC
+            - name: otlp-grpc
+              containerPort: 4317
+              protocol: TCP
+            # OTLP HTTP
+            - name: otlp-http
+              containerPort: 4318
+              protocol: TCP
+
+          livenessProbe:
+            httpGet:
+              path: /
+              port: admin
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 1
+            failureThreshold: 3
+
+          readinessProbe:
+            httpGet:
+              path: /
+              port: admin
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 1
+            failureThreshold: 3
+
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              cpu: 1000m
+              memory: 2Gi
+
+          volumeMounts:
+            - name: badger-data
+              mountPath: /badger
+
+      volumes:
+        - name: badger-data
+          persistentVolumeClaim:
+            claimName: jaeger-badger-storage
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: jaeger-badger-storage
+  namespace: monitoring
+  labels:
+    app: jaeger
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 20Gi
+  storageClassName: standard

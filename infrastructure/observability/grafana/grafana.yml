@@ -1,0 +1,87 @@
+# Grafana Configuration for MaaS Platform
+
+apiVersion: 1
+
+# Server settings
+server:
+  protocol: http
+  http_port: 3000
+  domain: grafana.maas.local
+  root_url: "%(protocol)s://%(domain)s:%(http_port)s/"
+  enable_gzip: true
+
+# Database
+database:
+  type: sqlite3
+  path: /var/lib/grafana/grafana.db
+  cache_mode: private
+
+# Security
+security:
+  admin_user: admin
+  admin_password: ${GRAFANA_ADMIN_PASSWORD}
+  secret_key: ${GRAFANA_SECRET_KEY}
+  disable_gravatar: false
+  cookie_secure: false
+  cookie_samesite: lax
+  allow_embedding: true
+
+# Users
+users:
+  allow_sign_up: false
+  allow_org_create: false
+  auto_assign_org: true
+  auto_assign_org_role: Viewer
+  default_theme: dark
+
+# Auth
+auth:
+  disable_login_form: false
+  disable_signout_menu: false
+
+auth.anonymous:
+  enabled: false
+
+# Logging
+log:
+  mode: console
+  level: info
+
+# Metrics
+metrics:
+  enabled: true
+  interval_seconds: 10
+
+# Dashboards
+dashboards:
+  default_home_dashboard_path: /var/lib/grafana/dashboards/overview.json
+
+# Alerting
+alerting:
+  enabled: true
+  execute_alerts: true
+
+unified_alerting:
+  enabled: true
+
+# External image storage (for alerts)
+external_image_storage:
+  provider: local
+
+# SMTP (for email alerts)
+smtp:
+  enabled: false
+  host: ${SMTP_HOST}
+  user: ${SMTP_USER}
+  password: ${SMTP_PASSWORD}
+  from_address: grafana@maas.com
+  from_name: MaaS Grafana
+
+# Provisioning paths
+paths:
+  provisioning: /etc/grafana/provisioning
+
+# Plugins
+plugins:
+  enable_alpha: false
+  allow_loading_unsigned_plugins: ""

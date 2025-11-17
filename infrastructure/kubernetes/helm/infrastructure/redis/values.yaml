@@ -1,0 +1,89 @@
+# Redis - Bitnami Chart
+# helm repo add bitnami https://charts.bitnami.com/bitnami
+# helm install redis bitnami/redis -f values.yaml
+
+architecture: replication
+
+auth:
+  enabled: true
+  password: ""  # Set via --set or sealed secrets
+
+master:
+  count: 1
+  persistence:
+    enabled: true
+    size: 20Gi
+    storageClass: "fast-ssd"
+  resources:
+    limits:
+      cpu: 2000m
+      memory: 2Gi
+    requests:
+      cpu: 1000m
+      memory: 1Gi
+  nodeSelector:
+    workload-type: cache
+  podAntiAffinity:
+    preset: hard
+
+replica:
+  replicaCount: 3
+  persistence:
+    enabled: true
+    size: 20Gi
+    storageClass: "fast-ssd"
+  resources:
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+    requests:
+      cpu: 500m
+      memory: 512Mi
+  nodeSelector:
+    workload-type: cache
+  podAntiAffinity:
+    preset: hard
+
+sentinel:
+  enabled: true
+  quorum: 2
+  resources:
+    limits:
+      cpu: 200m
+      memory: 256Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+
+metrics:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+    interval: 30s
+
+commonConfiguration: |-
+  # Enable AOF persistence
+  appendonly yes
+  appendfsync everysec
+
+  # Memory management
+  maxmemory 1536mb
+  maxmemory-policy allkeys-lru
+
+  # Slow log
+  slowlog-log-slower-than 10000
+  slowlog-max-len 128
+
+  # Disable RDB snapshots (using AOF instead)
+  save ""
+
+  # Client output buffer limits
+  client-output-buffer-limit normal 0 0 0
+  client-output-buffer-limit replica 256mb 64mb 60
+  client-output-buffer-limit pubsub 32mb 8mb 60
+
+  # TCP keepalive
+  tcp-keepalive 300
+
+  # Timeout
+  timeout 0

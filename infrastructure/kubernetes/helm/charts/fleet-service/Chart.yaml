@@ -1,0 +1,15 @@
+apiVersion: v2
+name: fleet-service
+description: MaaS Platform - Fleet Service (Vehicle Management, Operators, Real-time Tracking)
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+keywords:
+  - maas
+  - mobility
+  - fleet
+  - vehicles
+home: https://github.com/your-org/maas-platform
+maintainers:
+  - name: MaaS Platform Team
+    email: team@maas-platform.com

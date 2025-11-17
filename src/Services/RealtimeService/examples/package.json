@@ -1,0 +1,20 @@
+{
+  "name": "realtime-service-examples",
+  "version": "1.0.0",
+  "description": "Example clients for RealtimeService SignalR Hub",
+  "main": "signalr-client.js",
+  "scripts": {
+    "start": "node signalr-client.js"
+  },
+  "dependencies": {
+    "@microsoft/signalr": "^8.0.0"
+  },
+  "keywords": [
+    "signalr",
+    "realtime",
+    "gtfs-rt",
+    "transit"
+  ],
+  "author": "",
+  "license": "ISC"
+}

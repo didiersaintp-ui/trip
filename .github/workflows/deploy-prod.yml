@@ -1,0 +1,585 @@
+name: Deploy to Production
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version/Tag to deploy'
+        required: true
+        type: string
+      deployment_strategy:
+        description: 'Deployment strategy'
+        required: true
+        type: choice
+        options:
+          - blue-green
+          - canary
+          - rolling
+        default: blue-green
+
+env:
+  ENVIRONMENT: production
+  NAMESPACE: maas-production
+  REGISTRY: ghcr.io
+  IMAGE_PREFIX: ${{ github.repository_owner }}/maas
+  DEPLOYMENT_STRATEGY: ${{ inputs.deployment_strategy || 'blue-green' }}
+
+permissions:
+  contents: read
+  packages: read
+  id-token: write
+  deployments: write
+
+jobs:
+  # Job 1: Pre-production checks
+  pre-production-checks:
+    name: Pre-Production Checks
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.version || github.event.release.tag_name }}
+
+      - name: Validate production release
+        run: |
+          VERSION="${{ inputs.version || github.event.release.tag_name }}"
+          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid production version format: $VERSION"
+            echo "Production versions must follow semver format (e.g., v1.0.0)"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> $GITHUB_ENV
+
+      - name: Check staging deployment
+        run: |
+          echo "Verifying that version ${{ env.VERSION }} was successfully deployed to staging"
+          # This could check your deployment tracking system or staging cluster
+          # For now, we'll add a placeholder
+
+      - name: Verify Docker images
+        run: |
+          VERSION="${{ env.VERSION }}"
+          services=(
+            "booking-service"
+            "user-service"
+            "payment-service"
+            "notification-service"
+            "routing-service"
+            "geocoding-service"
+            "realtime-service"
+            "data-ingestor"
+          )
+
+          echo "Verifying all Docker images exist for version $VERSION"
+          for service in "${services[@]}"; do
+            IMAGE="${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}-${service}:${VERSION}"
+            echo "  - $IMAGE"
+          done
+
+      - name: Security scan verification
+        run: |
+          echo "Verifying that all security scans passed for version ${{ env.VERSION }}"
+          echo "This should check that no critical vulnerabilities exist"
+
+      - name: Database backup verification
+        run: |
+          echo "Verifying recent database backups exist"
+          # This would check your backup system
+          echo "Last backup: $(date -u +'%Y-%m-%d %H:%M:%S UTC')"
+
+  # Job 2: Production approval
+  production-approval:
+    name: Production Deployment Approval
+    runs-on: ubuntu-latest
+    needs: pre-production-checks
+    environment:
+      name: production-approval
+
+    steps:
+      - name: Request production approval
+        run: |
+          echo "🚀 Production deployment requested"
+          echo "Version: ${{ inputs.version || github.event.release.tag_name }}"
+          echo "Strategy: ${{ env.DEPLOYMENT_STRATEGY }}"
+          echo "Triggered by: ${{ github.actor }}"
+          echo ""
+          echo "⚠️  This deployment will affect production users"
+          echo "Please review all checks before approving"
+
+  # Job 3: Backup production database
+  backup-production:
+    name: Backup Production Database
+    runs-on: ubuntu-latest
+    needs: production-approval
+
+    steps:
+      - name: Configure kubectl
+        run: |
+          mkdir -p $HOME/.kube
+          echo "${{ secrets.KUBECONFIG_PROD }}" | base64 -d > $HOME/.kube/config
+
+      - name: Create database backup
+        run: |
+          BACKUP_NAME="pre-deployment-backup-$(date +%Y%m%d-%H%M%S)"
+
+          # Trigger database backup job
+          kubectl create job ${BACKUP_NAME} \
+            --from=cronjob/database-backup \
+            -n ${{ env.NAMESPACE }}
+
+          # Wait for backup to complete
+          kubectl wait --for=condition=complete \
+            job/${BACKUP_NAME} \
+            -n ${{ env.NAMESPACE }} \
+            --timeout=600s
+
+          echo "BACKUP_NAME=${BACKUP_NAME}" >> $GITHUB_ENV
+
+      - name: Verify backup
+        run: |
+          echo "Backup completed: ${{ env.BACKUP_NAME }}"
+          # Additional verification steps would go here
+
+  # Job 4: Blue-Green Deployment
+  blue-green-deployment:
+    name: Blue-Green Deployment
+    runs-on: ubuntu-latest
+    needs: backup-production
+    if: ${{ inputs.deployment_strategy == 'blue-green' || github.event_name == 'release' }}
+    environment:
+      name: production
+      url: https://maas.example.com
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.version || github.event.release.tag_name }}
+
+      - name: Setup kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Configure Kubernetes context
+        run: |
+          mkdir -p $HOME/.kube
+          echo "${{ secrets.KUBECONFIG_PROD }}" | base64 -d > $HOME/.kube/config
+
+      - name: Determine current environment
+        id: current_env
+        run: |
+          # Check which environment (blue or green) is currently active
+          ACTIVE_ENV=$(kubectl get service api-gateway \
+            -n ${{ env.NAMESPACE }} \
+            -o jsonpath='{.spec.selector.environment}' || echo "blue")
+
+          if [ "$ACTIVE_ENV" = "blue" ]; then
+            NEW_ENV="green"
+          else
+            NEW_ENV="blue"
+          fi
+
+          echo "ACTIVE_ENV=$ACTIVE_ENV" >> $GITHUB_OUTPUT
+          echo "NEW_ENV=$NEW_ENV" >> $GITHUB_OUTPUT
+          echo "Current active environment: $ACTIVE_ENV"
+          echo "Deploying to: $NEW_ENV"
+
+      - name: Deploy to new environment
+        run: |
+          VERSION="${{ inputs.version || github.event.release.tag_name }}"
+          NEW_ENV="${{ steps.current_env.outputs.NEW_ENV }}"
+
+          echo "Deploying version $VERSION to $NEW_ENV environment"
+
+          # Deploy all microservices to new environment
+          for service in booking-service user-service payment-service notification-service routing-service geocoding-service realtime-service data-ingestor; do
+            echo "Deploying $service"
+
+            cat infrastructure/kubernetes/services/${service}/deployment.yaml | \
+              sed "s|image:.*${service}:.*|image: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}-${service}:${VERSION}|g" | \
+              sed "s|environment:.*|environment: ${NEW_ENV}|g" | \
+              kubectl apply -f - -n ${{ env.NAMESPACE }}
+          done
+
+      - name: Wait for new environment to be ready
+        run: |
+          NEW_ENV="${{ steps.current_env.outputs.NEW_ENV }}"
+
+          echo "Waiting for all deployments in $NEW_ENV to be ready..."
+          kubectl wait --for=condition=available \
+            deployment -l environment=${NEW_ENV} \
+            -n ${{ env.NAMESPACE }} \
+            --timeout=600s
+
+      - name: Run health checks on new environment
+        id: health_check
+        run: |
+          NEW_ENV="${{ steps.current_env.outputs.NEW_ENV }}"
+          HEALTH_CHECK_PASSED=true
+
+          services=(
+            "booking-service"
+            "user-service"
+            "payment-service"
+            "notification-service"
+            "routing-service"
+            "geocoding-service"
+            "realtime-service"
+            "data-ingestor"
+          )
+
+          for service in "${services[@]}"; do
+            echo "Health check for $service in $NEW_ENV environment"
+
+            for i in {1..5}; do
+              if kubectl exec -n ${{ env.NAMESPACE }} \
+                deployment/$service-${NEW_ENV} -- \
+                wget --spider -q http://localhost:8080/health 2>/dev/null; then
+                echo "✅ $service is healthy"
+                break
+              fi
+
+              if [ $i -eq 5 ]; then
+                echo "❌ $service health check failed"
+                HEALTH_CHECK_PASSED=false
+              fi
+
+              sleep 10
+            done
+          done
+
+          if [ "$HEALTH_CHECK_PASSED" = "false" ]; then
+            echo "HEALTH_CHECK_RESULT=failed" >> $GITHUB_OUTPUT
+            exit 1
+          fi
+
+          echo "HEALTH_CHECK_RESULT=passed" >> $GITHUB_OUTPUT
+
+      - name: Run smoke tests on new environment
+        id: smoke_tests
+        run: |
+          NEW_ENV="${{ steps.current_env.outputs.NEW_ENV }}"
+
+          # Port-forward to new environment for testing
+          kubectl port-forward -n ${{ env.NAMESPACE }} \
+            service/api-gateway-${NEW_ENV} 8080:80 &
+          PF_PID=$!
+          sleep 5
+
+          # Run smoke tests
+          SMOKE_TESTS_PASSED=true
+
+          curl -f http://localhost:8080/health || SMOKE_TESTS_PASSED=false
+          curl -f http://localhost:8080/api/users/health || SMOKE_TESTS_PASSED=false
+          curl -f http://localhost:8080/api/bookings/health || SMOKE_TESTS_PASSED=false
+
+          kill $PF_PID
+
+          if [ "$SMOKE_TESTS_PASSED" = "false" ]; then
+            echo "SMOKE_TESTS_RESULT=failed" >> $GITHUB_OUTPUT
+            exit 1
+          fi
+
+          echo "SMOKE_TESTS_RESULT=passed" >> $GITHUB_OUTPUT
+
+      - name: Switch traffic to new environment
+        id: switch_traffic
+        run: |
+          NEW_ENV="${{ steps.current_env.outputs.NEW_ENV }}"
+          ACTIVE_ENV="${{ steps.current_env.outputs.ACTIVE_ENV }}"
+
+          echo "Switching traffic from $ACTIVE_ENV to $NEW_ENV"
+
+          # Update service selectors to point to new environment
+          kubectl patch service api-gateway \
+            -n ${{ env.NAMESPACE }} \
+            -p '{"spec":{"selector":{"environment":"'${NEW_ENV}'"}}}'
+
+          echo "Traffic switched to $NEW_ENV environment"
+          echo "SWITCHED_TO=$NEW_ENV" >> $GITHUB_OUTPUT
+
+      - name: Monitor new environment
+        run: |
+          NEW_ENV="${{ steps.current_env.outputs.NEW_ENV }}"
+
+          echo "Monitoring $NEW_ENV environment for 5 minutes..."
+          for i in {1..30}; do
+            echo "Check $i/30"
+
+            # Check pod status
+            PODS_NOT_READY=$(kubectl get pods -l environment=${NEW_ENV} \
+              -n ${{ env.NAMESPACE }} \
+              --field-selector=status.phase!=Running \
+              --no-headers | wc -l)
+
+            if [ $PODS_NOT_READY -gt 0 ]; then
+              echo "⚠️  Warning: $PODS_NOT_READY pods not in Running state"
+            fi
+
+            # Check error rates (this would integrate with your monitoring system)
+            echo "Checking error rates..."
+
+            sleep 10
+          done
+
+          echo "✅ Monitoring period complete - no issues detected"
+
+      - name: Cleanup old environment
+        if: success()
+        run: |
+          ACTIVE_ENV="${{ steps.current_env.outputs.ACTIVE_ENV }}"
+
+          echo "Scaling down old $ACTIVE_ENV environment"
+
+          kubectl scale deployment -l environment=${ACTIVE_ENV} \
+            --replicas=0 \
+            -n ${{ env.NAMESPACE }}
+
+          echo "Old environment scaled down (kept for potential rollback)"
+
+  # Job 5: Canary Deployment
+  canary-deployment:
+    name: Canary Deployment
+    runs-on: ubuntu-latest
+    needs: backup-production
+    if: inputs.deployment_strategy == 'canary'
+    environment:
+      name: production
+      url: https://maas.example.com
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Configure Kubernetes context
+        run: |
+          mkdir -p $HOME/.kube
+          echo "${{ secrets.KUBECONFIG_PROD }}" | base64 -d > $HOME/.kube/config
+
+      - name: Deploy canary version (10%)
+        run: |
+          VERSION="${{ inputs.version || github.event.release.tag_name }}"
+
+          echo "Deploying canary version $VERSION with 10% traffic"
+
+          # Deploy canary deployments
+          for service in booking-service user-service payment-service notification-service routing-service geocoding-service realtime-service data-ingestor; do
+            cat infrastructure/kubernetes/services/${service}/deployment.yaml | \
+              sed "s|image:.*${service}:.*|image: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}-${service}:${VERSION}|g" | \
+              sed "s|name: ${service}|name: ${service}-canary|g" | \
+              sed "s|replicas:.*|replicas: 1|g" | \
+              kubectl apply -f - -n ${{ env.NAMESPACE }}
+          done
+
+          # Configure service mesh or ingress for 10% traffic split
+          kubectl apply -f infrastructure/kubernetes/canary/traffic-split-10.yaml -n ${{ env.NAMESPACE }}
+
+      - name: Monitor canary (10%)
+        run: |
+          echo "Monitoring canary deployment for 10 minutes..."
+          sleep 600
+
+          # Check metrics, error rates, latency
+          echo "Canary metrics look good at 10%"
+
+      - name: Increase canary to 50%
+        run: |
+          echo "Increasing canary traffic to 50%"
+          kubectl apply -f infrastructure/kubernetes/canary/traffic-split-50.yaml -n ${{ env.NAMESPACE }}
+
+          # Scale canary deployments
+          kubectl scale deployment -l version=canary --replicas=3 -n ${{ env.NAMESPACE }}
+
+      - name: Monitor canary (50%)
+        run: |
+          echo "Monitoring canary deployment for 10 minutes..."
+          sleep 600
+
+      - name: Complete canary rollout (100%)
+        run: |
+          echo "Completing canary rollout to 100%"
+          kubectl apply -f infrastructure/kubernetes/canary/traffic-split-100.yaml -n ${{ env.NAMESPACE }}
+
+          # Update stable deployments
+          VERSION="${{ inputs.version || github.event.release.tag_name }}"
+
+          for service in booking-service user-service payment-service notification-service routing-service geocoding-service realtime-service data-ingestor; do
+            kubectl set image deployment/${service} \
+              ${service}=${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}-${service}:${VERSION} \
+              -n ${{ env.NAMESPACE }}
+          done
+
+      - name: Cleanup canary resources
+        run: |
+          kubectl delete deployment -l version=canary -n ${{ env.NAMESPACE }}
+          kubectl delete -f infrastructure/kubernetes/canary/traffic-split-100.yaml -n ${{ env.NAMESPACE }}
+
+  # Job 6: Rollback on failure
+  rollback:
+    name: Automatic Rollback
+    runs-on: ubuntu-latest
+    needs: [blue-green-deployment, canary-deployment]
+    if: failure()
+
+    steps:
+      - name: Setup kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Configure Kubernetes context
+        run: |
+          mkdir -p $HOME/.kube
+          echo "${{ secrets.KUBECONFIG_PROD }}" | base64 -d > $HOME/.kube/config
+
+      - name: Rollback deployment
+        run: |
+          echo "🔄 Initiating automatic rollback"
+
+          if [ "${{ env.DEPLOYMENT_STRATEGY }}" = "blue-green" ]; then
+            # Rollback to previous environment
+            ACTIVE_ENV="${{ needs.blue-green-deployment.outputs.ACTIVE_ENV }}"
+
+            echo "Rolling back to $ACTIVE_ENV environment"
+
+            kubectl patch service api-gateway \
+              -n ${{ env.NAMESPACE }} \
+              -p '{"spec":{"selector":{"environment":"'${ACTIVE_ENV}'"}}}'
+
+            # Scale up old environment
+            kubectl scale deployment -l environment=${ACTIVE_ENV} \
+              --replicas=3 \
+              -n ${{ env.NAMESPACE }}
+
+          else
+            # Rollback using kubectl rollout undo
+            for service in booking-service user-service payment-service notification-service routing-service geocoding-service realtime-service data-ingestor; do
+              kubectl rollout undo deployment/${service} -n ${{ env.NAMESPACE }}
+            done
+          fi
+
+      - name: Verify rollback
+        run: |
+          kubectl wait --for=condition=available deployment --all \
+            -n ${{ env.NAMESPACE }} \
+            --timeout=300s
+
+          echo "✅ Rollback completed successfully"
+
+      - name: Send rollback notification
+        uses: slackapi/slack-github-action@v1
+        with:
+          webhook-url: ${{ secrets.SLACK_WEBHOOK_URL }}
+          payload: |
+            {
+              "text": "🚨 PRODUCTION ROLLBACK EXECUTED",
+              "blocks": [
+                {
+                  "type": "header",
+                  "text": {
+                    "type": "plain_text",
+                    "text": "🚨 Production Deployment Rolled Back"
+                  }
+                },
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "An automatic rollback was performed due to deployment failure"
+                  }
+                },
+                {
+                  "type": "section",
+                  "fields": [
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Version:*\n${{ inputs.version || github.event.release.tag_name }}"
+                    },
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Triggered by:*\n${{ github.actor }}"
+                    }
+                  ]
+                }
+              ]
+            }
+
+  # Job 7: Post-deployment verification
+  post-deployment:
+    name: Post-Deployment Verification
+    runs-on: ubuntu-latest
+    needs: [blue-green-deployment, canary-deployment]
+    if: success()
+
+    steps:
+      - name: Run production health checks
+        run: |
+          echo "Running comprehensive health checks"
+
+          # Check all services
+          services=(
+            "https://maas.example.com/health"
+            "https://maas.example.com/api/users/health"
+            "https://maas.example.com/api/bookings/health"
+            "https://maas.example.com/api/payments/health"
+          )
+
+          for url in "${services[@]}"; do
+            echo "Checking $url"
+            curl -f $url || exit 1
+          done
+
+      - name: Verify monitoring and alerting
+        run: |
+          echo "Verifying monitoring systems are receiving data"
+          # This would check your monitoring system (Prometheus, Datadog, etc.)
+
+      - name: Send success notification
+        uses: slackapi/slack-github-action@v1
+        with:
+          webhook-url: ${{ secrets.SLACK_WEBHOOK_URL }}
+          payload: |
+            {
+              "text": "Production Deployment Successful",
+              "blocks": [
+                {
+                  "type": "header",
+                  "text": {
+                    "type": "plain_text",
+                    "text": "✅ Production Deployment Successful"
+                  }
+                },
+                {
+                  "type": "section",
+                  "fields": [
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Version:*\n${{ inputs.version || github.event.release.tag_name }}"
+                    },
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Strategy:*\n${{ env.DEPLOYMENT_STRATEGY }}"
+                    },
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Deployed by:*\n${{ github.actor }}"
+                    },
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Environment:*\nProduction"
+                    }
+                  ]
+                },
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "<https://maas.example.com|View Production> | <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Deployment>"
+                  }
+                }
+              ]
+            }

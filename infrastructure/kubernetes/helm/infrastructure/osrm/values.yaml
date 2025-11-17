@@ -1,0 +1,73 @@
+replicaCount: 3
+
+image:
+  repository: osrm/osrm-backend
+  pullPolicy: IfNotPresent
+  tag: "v5.27.1"
+
+service:
+  type: ClusterIP
+  port: 5000
+  targetPort: 5000
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/rate-limit: "500"
+  hosts:
+    - host: osrm.maas-platform.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: osrm-tls
+      hosts:
+        - osrm.maas-platform.com
+
+resources:
+  limits:
+    cpu: 4000m
+    memory: 6Gi
+  requests:
+    cpu: 2000m
+    memory: 3Gi
+
+persistence:
+  enabled: true
+  storageClass: "fast-ssd"
+  size: 100Gi
+  mountPath: /data
+
+livenessProbe:
+  httpGet:
+    path: /health
+    port: 5000
+  initialDelaySeconds: 60
+  periodSeconds: 30
+  timeoutSeconds: 10
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /health
+    port: 5000
+  initialDelaySeconds: 30
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+
+nodeSelector:
+  workload-type: routing
+
+podAntiAffinity:
+  enabled: true
+
+command:
+  - osrm-routed
+  - --algorithm
+  - mld
+  - /data/europe-latest.osrm
+  - --max-table-size
+  - "10000"

@@ -1,0 +1,85 @@
+BuildingBlocks/
+│
+├── 📄 INDEX.md                          Guide de navigation
+├── 📄 QUICKSTART.md                     Démarrage rapide (5 min)
+├── 📄 README.md                         Documentation complète
+├── 📄 EXAMPLES.md                       Exemples détaillés
+├── 📄 ARCHITECTURE.md                   Principes architecturaux
+├── 📄 SUMMARY.txt                       Résumé visuel
+│
+├── 📦 Common/                           Bibliothèque de base
+│   ├── 📄 Common.csproj
+│   │
+│   ├── 📂 Entities/                     Entités DDD
+│   │   ├── BaseEntity.cs               ✓ Entité avec ID, audit, soft delete
+│   │   ├── AggregateRoot.cs            ✓ Racine d'agrégat + événements
+│   │   └── ValueObject.cs              ✓ Objet de valeur immutable
+│   │
+│   ├── 📂 Exceptions/                   Exceptions personnalisées
+│   │   ├── DomainException.cs          ✓ Exception de base
+│   │   ├── NotFoundException.cs        ✓ Entité non trouvée
+│   │   ├── ValidationException.cs      ✓ Erreur de validation
+│   │   ├── BusinessRuleException.cs    ✓ Règle métier violée
+│   │   ├── ConflictException.cs        ✓ Conflit d'état
+│   │   └── UnauthorizedException.cs    ✓ Accès non autorisé
+│   │
+│   ├── 📂 Extensions/                   Extensions utilitaires
+│   │   ├── StringExtensions.cs         ✓ 20+ méthodes pour chaînes
+│   │   └── DateTimeExtensions.cs       ✓ 25+ méthodes pour dates
+│   │
+│   ├── 📂 Guards/                       Validation défensive
+│   │   └── Guard.cs                    ✓ 15+ méthodes de validation
+│   │
+│   └── 📂 Results/                      Pattern Result
+│       ├── Result.cs                   ✓ Résultat sans valeur
+│       └── ResultT.cs                  ✓ Résultat générique
+│
+├── 📦 EventBus/                         Messagerie asynchrone
+│   ├── 📄 EventBus.csproj
+│   │
+│   ├── 📂 Abstractions/                 Interfaces
+│   │   ├── IntegrationEvent.cs         ✓ Base événement
+│   │   ├── IIntegrationEventHandler.cs ✓ Interface handler
+│   │   └── IEventBus.cs                ✓ Interface event bus
+│   │
+│   ├── 📂 RabbitMQ/                     Implémentation RabbitMQ
+│   │   ├── RabbitMQConnection.cs       ✓ Connexion persistante
+│   │   └── RabbitMQEventBus.cs         ✓ Event bus complet
+│   │
+│   └── 📂 Extensions/                   DI Extensions
+│       └── ServiceCollectionExtensions.cs ✓ Configuration DI
+│
+└── 📦 Infrastructure/                   Infrastructure technique
+    ├── 📄 Infrastructure.csproj
+    │
+    ├── 📂 Database/                     Accès aux données
+    │   ├── BaseDbContext.cs            ✓ DbContext avec audit
+    │   ├── IUnitOfWork.cs              ✓ Interface Unit of Work
+    │   └── Repository.cs               ✓ Repository générique
+    │
+    ├── 📂 Caching/                      Cache distribué
+    │   ├── ICacheService.cs            ✓ Interface cache
+    │   └── RedisCacheService.cs        ✓ Implémentation Redis
+    │
+    ├── 📂 Telemetry/                    Observabilité
+    │   └── ActivityHelper.cs           ✓ OpenTelemetry helpers
+    │
+    ├── 📂 HealthChecks/                 Santé des services
+    │   ├── DatabaseHealthCheck.cs      ✓ PostgreSQL health check
+    │   ├── RedisHealthCheck.cs         ✓ Redis health check
+    │   ├── RabbitMQHealthCheck.cs      ✓ RabbitMQ health check
+    │   └── HealthCheckExtensions.cs    ✓ Extensions DI
+    │
+    └── 📂 Extensions/                   DI Extensions
+        └── ServiceCollectionExtensions.cs ✓ Configuration complète
+
+═══════════════════════════════════════════════════════════════════════════
+
+RÉSUMÉ :
+  • 3 projets (.csproj)
+  • 31 fichiers C# (.cs)
+  • 6 fichiers de documentation (.md + .txt)
+  • ~4,020 lignes de code
+  • 100% complété ✅
+
+═══════════════════════════════════════════════════════════════════════════

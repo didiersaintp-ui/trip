@@ -1,0 +1,293 @@
+# MaaS Platform - Parent Chart Values
+# This file contains the configuration for all components of the MaaS platform
+
+global:
+  domain: maas-platform.com
+  environment: production
+
+  storageClass:
+    fast: fast-ssd
+    standard: standard
+
+  tls:
+    enabled: true
+    issuer: letsencrypt-prod
+
+###############################################################################
+# INFRASTRUCTURE - DATABASES & MESSAGING
+###############################################################################
+
+postgresql:
+  enabled: true
+  # Override with values from infrastructure/postgresql/values.yaml
+  auth:
+    username: maas_admin
+    password: ""  # SET VIA --set-string
+    database: maas_master
+    postgresPassword: ""  # SET VIA --set-string
+
+redis:
+  enabled: true
+  # Override with values from infrastructure/redis/values.yaml
+  auth:
+    enabled: true
+    password: ""  # SET VIA --set-string
+
+rabbitmq:
+  enabled: true
+  # Override with values from infrastructure/rabbitmq/values.yaml
+  auth:
+    username: maas_admin
+    password: ""  # SET VIA --set-string
+    erlangCookie: ""  # SET VIA --set-string
+
+###############################################################################
+# MONITORING & OBSERVABILITY
+###############################################################################
+
+monitoring:
+  prometheus:
+    enabled: true
+    # Override with values from infrastructure/monitoring/prometheus-values.yaml
+    grafana:
+      adminPassword: ""  # SET VIA --set-string
+
+  loki:
+    enabled: true
+    # Override with values from infrastructure/logging/loki-values.yaml
+
+  jaeger:
+    enabled: true
+    # Override with values from infrastructure/tracing/jaeger-values.yaml
+    storage:
+      elasticsearch:
+        password: ""  # SET VIA --set-string
+
+###############################################################################
+# MICROSERVICES
+###############################################################################
+
+services:
+  # User Service - Authentication & Authorization
+  userService:
+    enabled: true
+    replicaCount: 3
+    secrets:
+      database:
+        password: ""  # SET VIA --set-string
+      redis:
+        password: ""  # SET VIA --set-string
+      rabbitmq:
+        password: ""  # SET VIA --set-string
+      jwt:
+        secret: ""  # SET VIA --set-string (min 32 chars)
+
+  # Fleet Service - Vehicle Management
+  fleetService:
+    enabled: true
+    replicaCount: 3
+    secrets:
+      database:
+        password: ""
+      redis:
+        password: ""
+      rabbitmq:
+        password: ""
+
+  # Routing Service - Trip Planning
+  routingService:
+    enabled: true
+    replicaCount: 5  # Higher replica count for high traffic
+    secrets:
+      database:
+        password: ""
+      redis:
+        password: ""
+      rabbitmq:
+        password: ""
+
+  # Booking Service - Reservations
+  bookingService:
+    enabled: true
+    replicaCount: 3
+    secrets:
+      database:
+        password: ""
+      redis:
+        password: ""
+      rabbitmq:
+        password: ""
+
+  # Payment Service - Transactions & Billing
+  paymentService:
+    enabled: true
+    replicaCount: 3
+    secrets:
+      database:
+        password: ""
+      redis:
+        password: ""
+      rabbitmq:
+        password: ""
+      stripe:
+        secretKey: ""  # SET VIA --set-string
+        publishableKey: ""  # SET VIA --set-string
+        webhookSecret: ""  # SET VIA --set-string
+
+  # Notification Service - Messaging
+  notificationService:
+    enabled: true
+    replicaCount: 2
+    secrets:
+      database:
+        password: ""
+      redis:
+        password: ""
+      rabbitmq:
+        password: ""
+      email:
+        smtpPassword: ""  # SET VIA --set-string
+      sms:
+        twilioAuthToken: ""  # SET VIA --set-string
+
+  # Analytics Service - Data Processing & BI
+  analyticsService:
+    enabled: true
+    replicaCount: 2
+    secrets:
+      database:
+        password: ""
+      redis:
+        password: ""
+      rabbitmq:
+        password: ""
+
+  # Integration Service - External APIs & GTFS
+  integrationService:
+    enabled: true
+    replicaCount: 2
+    secrets:
+      database:
+        password: ""
+      redis:
+        password: ""
+      rabbitmq:
+        password: ""
+
+###############################################################################
+# ROUTING ENGINES
+###############################################################################
+
+routingEngines:
+  # OpenTripPlanner - Multimodal Transit Routing
+  otp:
+    enabled: true
+    replicaCount: 2
+
+  # OSRM - Car Routing
+  osrm:
+    enabled: true
+    replicaCount: 3
+
+###############################################################################
+# INGRESS CONFIGURATION
+###############################################################################
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+
+###############################################################################
+# BACKUP & DISASTER RECOVERY
+###############################################################################
+
+backup:
+  enabled: true
+  schedule: "0 2 * * *"  # Daily at 2 AM
+  retention:
+    days: 30
+  storage:
+    size: 500Gi
+    storageClass: standard
+
+###############################################################################
+# AUTOSCALING DEFAULTS
+###############################################################################
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: 80
+
+###############################################################################
+# RESOURCE LIMITS DEFAULTS
+###############################################################################
+
+resources:
+  small:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+
+  medium:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: 1000m
+      memory: 512Mi
+
+  large:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      cpu: 2000m
+      memory: 1Gi
+
+  xlarge:
+    requests:
+      cpu: 1000m
+      memory: 1Gi
+    limits:
+      cpu: 4000m
+      memory: 2Gi
+
+###############################################################################
+# NODE SELECTORS & TOLERATIONS
+###############################################################################
+
+nodeSelectors:
+  database:
+    workload-type: database
+  cache:
+    workload-type: cache
+  messaging:
+    workload-type: messaging
+  backend:
+    workload-type: backend
+  routing:
+    workload-type: routing
+  monitoring:
+    workload-type: monitoring
+
+tolerations:
+  database:
+    - key: "database"
+      operator: "Equal"
+      value: "true"
+      effect: "NoSchedule"
+  cache:
+    - key: "cache"
+      operator: "Equal"
+      value: "true"
+      effect: "NoSchedule"

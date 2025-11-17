@@ -1,0 +1,15 @@
+apiVersion: v2
+name: integration-service
+description: MaaS Platform - Integration Service (External APIs, GTFS, MDS)
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+keywords:
+  - maas
+  - mobility
+  - integration
+  - apis
+home: https://github.com/your-org/maas-platform
+maintainers:
+  - name: MaaS Platform Team
+    email: team@maas-platform.com

@@ -1,0 +1,118 @@
+# Jaeger - Distributed Tracing
+# helm repo add jaegertracing https://jaegertracing.github.io/helm-charts
+# helm install jaeger jaegertracing/jaeger -f jaeger-values.yaml
+
+provisionDataStore:
+  cassandra: false
+  elasticsearch: true
+
+storage:
+  type: elasticsearch
+  elasticsearch:
+    host: elasticsearch-master
+    port: 9200
+    scheme: http
+    user: elastic
+    password: ""  # Set via --set
+
+  esIndexCleaner:
+    enabled: true
+    numberOfDays: 7
+    schedule: "0 1 * * *"
+
+agent:
+  enabled: true
+  daemonset:
+    useHostPort: true
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+
+collector:
+  enabled: true
+  replicaCount: 3
+
+  service:
+    type: ClusterIP
+    zipkin:
+      port: 9411
+    otlp:
+      grpc:
+        port: 4317
+      http:
+        port: 4318
+
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+
+  podAntiAffinity: hard
+
+  nodeSelector:
+    workload-type: monitoring
+
+query:
+  enabled: true
+  replicaCount: 2
+
+  service:
+    type: ClusterIP
+    port: 80
+
+  ingress:
+    enabled: true
+    ingressClassName: nginx
+    annotations:
+      cert-manager.io/cluster-issuer: letsencrypt-prod
+    hosts:
+      - jaeger.maas-platform.com
+    tls:
+      - secretName: jaeger-tls
+        hosts:
+          - jaeger.maas-platform.com
+
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: 500m
+      memory: 1Gi
+
+  podAntiAffinity: hard
+
+  nodeSelector:
+    workload-type: monitoring
+
+elasticsearch:
+  enabled: true
+  replicas: 3
+  minimumMasterNodes: 2
+
+  volumeClaimTemplate:
+    storageClassName: fast-ssd
+    resources:
+      requests:
+        storage: 100Gi
+
+  resources:
+    requests:
+      cpu: 1000m
+      memory: 2Gi
+    limits:
+      cpu: 2000m
+      memory: 4Gi
+
+  esJavaOpts: "-Xmx2g -Xms2g"
+
+  nodeSelector:
+    workload-type: monitoring

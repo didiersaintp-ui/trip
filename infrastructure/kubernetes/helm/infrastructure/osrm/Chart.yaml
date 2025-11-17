@@ -1,0 +1,15 @@
+apiVersion: v2
+name: osrm
+description: OSRM - Open Source Routing Machine for car routing
+type: application
+version: 1.0.0
+appVersion: "v5.27.1"
+keywords:
+  - routing
+  - osm
+  - car
+  - navigation
+home: http://project-osrm.org/
+maintainers:
+  - name: MaaS Platform Team
+    email: team@maas-platform.com

@@ -1,0 +1,81 @@
+{
+  "title": "MaaS RabbitMQ Monitoring",
+  "uid": "maas-rabbitmq",
+  "tags": ["maas", "rabbitmq", "messaging"],
+  "timezone": "browser",
+  "schemaVersion": 27,
+  "version": 1,
+  "refresh": "10s",
+  "panels": [
+    {
+      "datasource": "Prometheus",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+      "id": 1,
+      "targets": [{"expr": "sum(rabbitmq_queue_messages) by (queue)", "legendFormat": "{{queue}}"}],
+      "title": "RabbitMQ Messages in Queues",
+      "type": "timeseries",
+      "fieldConfig": {"defaults": {"unit": "short"}}
+    },
+    {
+      "datasource": "Prometheus",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
+      "id": 2,
+      "targets": [
+        {"expr": "rate(rabbitmq_queue_messages_published_total[5m])", "legendFormat": "Published"},
+        {"expr": "rate(rabbitmq_queue_messages_delivered_total[5m])", "legendFormat": "Delivered"}
+      ],
+      "title": "RabbitMQ Message Rate",
+      "type": "timeseries",
+      "fieldConfig": {"defaults": {"unit": "msgs/s"}}
+    },
+    {
+      "datasource": "Prometheus",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
+      "id": 3,
+      "targets": [{"expr": "rabbitmq_queue_consumers", "legendFormat": "{{queue}}"}],
+      "title": "RabbitMQ Queue Consumers",
+      "type": "timeseries",
+      "fieldConfig": {"defaults": {"unit": "short"}}
+    },
+    {
+      "datasource": "Prometheus",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
+      "id": 4,
+      "targets": [{"expr": "rabbitmq_node_mem_used / rabbitmq_node_mem_limit", "legendFormat": "Memory Usage"}],
+      "title": "RabbitMQ Memory Utilization",
+      "type": "gauge",
+      "fieldConfig": {
+        "defaults": {
+          "max": 1,
+          "min": 0,
+          "unit": "percentunit",
+          "thresholds": {
+            "steps": [
+              {"color": "green", "value": null},
+              {"color": "yellow", "value": 0.7},
+              {"color": "red", "value": 0.9}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "datasource": "Prometheus",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 16},
+      "id": 5,
+      "targets": [{"expr": "rabbitmq_connections", "legendFormat": "Connections"}],
+      "title": "RabbitMQ Connections",
+      "type": "timeseries",
+      "fieldConfig": {"defaults": {"unit": "short"}}
+    },
+    {
+      "datasource": "Prometheus",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 16},
+      "id": 6,
+      "targets": [{"expr": "sum(rabbitmq_queue_messages_unacknowledged) by (queue)", "legendFormat": "{{queue}}"}],
+      "title": "RabbitMQ Unacknowledged Messages",
+      "type": "timeseries",
+      "fieldConfig": {"defaults": {"unit": "short"}}
+    }
+  ]
+}

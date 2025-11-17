@@ -1,0 +1,460 @@
+# Prometheus Alerting Rules for MaaS Platform
+# Based on the Four Golden Signals: Latency, Traffic, Errors, Saturation
+
+groups:
+  # ===== SERVICE AVAILABILITY ALERTS =====
+  - name: service_availability
+    interval: 30s
+    rules:
+      - alert: ServiceDown
+        expr: up{job=~".*service"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          category: availability
+        annotations:
+          summary: "Service {{ $labels.service }} is down"
+          description: "{{ $labels.service }} on {{ $labels.pod }} has been down for more than 2 minutes."
+          runbook_url: "https://runbooks.maas.com/ServiceDown"
+
+      - alert: ServiceHighErrorRate
+        expr: |
+          (
+            sum(rate(http_requests_total{status=~"5.."}[5m])) by (service)
+            /
+            sum(rate(http_requests_total[5m])) by (service)
+          ) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+          category: errors
+        annotations:
+          summary: "High error rate on {{ $labels.service }}"
+          description: "{{ $labels.service }} has error rate above 5% (current: {{ $value | humanizePercentage }})"
+          runbook_url: "https://runbooks.maas.com/HighErrorRate"
+
+      - alert: ServiceMediumErrorRate
+        expr: |
+          (
+            sum(rate(http_requests_total{status=~"5.."}[5m])) by (service)
+            /
+            sum(rate(http_requests_total[5m])) by (service)
+          ) > 0.01
+        for: 10m
+        labels:
+          severity: warning
+          category: errors
+        annotations:
+          summary: "Elevated error rate on {{ $labels.service }}"
+          description: "{{ $labels.service }} has error rate above 1% (current: {{ $value | humanizePercentage }})"
+
+  # ===== LATENCY ALERTS =====
+  - name: service_latency
+    interval: 30s
+    rules:
+      - alert: HighAPILatency
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(http_request_duration_seconds_bucket[5m])) by (service, le)
+          ) > 1
+        for: 10m
+        labels:
+          severity: warning
+          category: latency
+        annotations:
+          summary: "High API latency on {{ $labels.service }}"
+          description: "95th percentile latency is {{ $value }}s on {{ $labels.service }}"
+          runbook_url: "https://runbooks.maas.com/HighLatency"
+
+      - alert: CriticalAPILatency
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(http_request_duration_seconds_bucket[5m])) by (service, le)
+          ) > 3
+        for: 5m
+        labels:
+          severity: critical
+          category: latency
+        annotations:
+          summary: "Critical API latency on {{ $labels.service }}"
+          description: "95th percentile latency is {{ $value }}s on {{ $labels.service }}"
+          runbook_url: "https://runbooks.maas.com/CriticalLatency"
+
+      - alert: HighP99Latency
+        expr: |
+          histogram_quantile(0.99,
+            sum(rate(http_request_duration_seconds_bucket[5m])) by (service, le)
+          ) > 5
+        for: 5m
+        labels:
+          severity: warning
+          category: latency
+        annotations:
+          summary: "High P99 latency on {{ $labels.service }}"
+          description: "99th percentile latency is {{ $value }}s on {{ $labels.service }}"
+
+  # ===== TRAFFIC ALERTS =====
+  - name: traffic
+    interval: 30s
+    rules:
+      - alert: UnusualTrafficSpike
+        expr: |
+          (
+            rate(http_requests_total[5m])
+            /
+            avg_over_time(rate(http_requests_total[5m])[1h:5m])
+          ) > 2
+        for: 10m
+        labels:
+          severity: warning
+          category: traffic
+        annotations:
+          summary: "Unusual traffic spike on {{ $labels.service }}"
+          description: "Traffic is {{ $value }}x higher than normal on {{ $labels.service }}"
+
+      - alert: TrafficDrop
+        expr: |
+          (
+            rate(http_requests_total[5m])
+            /
+            avg_over_time(rate(http_requests_total[5m])[1h:5m])
+          ) < 0.3
+        for: 10m
+        labels:
+          severity: warning
+          category: traffic
+        annotations:
+          summary: "Significant traffic drop on {{ $labels.service }}"
+          description: "Traffic is only {{ $value | humanizePercentage }} of normal on {{ $labels.service }}"
+
+  # ===== SATURATION ALERTS =====
+  - name: saturation
+    interval: 30s
+    rules:
+      - alert: HighMemoryUsage
+        expr: |
+          (
+            container_memory_working_set_bytes{pod=~".*service.*"}
+            /
+            container_spec_memory_limit_bytes{pod=~".*service.*"}
+          ) > 0.9
+        for: 5m
+        labels:
+          severity: warning
+          category: saturation
+        annotations:
+          summary: "High memory usage on {{ $labels.pod }}"
+          description: "Memory usage is {{ $value | humanizePercentage }} on {{ $labels.pod }}"
+          runbook_url: "https://runbooks.maas.com/HighMemory"
+
+      - alert: HighCPUUsage
+        expr: |
+          (
+            rate(container_cpu_usage_seconds_total{pod=~".*service.*"}[5m])
+            /
+            container_spec_cpu_quota{pod=~".*service.*"} * 100000
+          ) > 0.85
+        for: 10m
+        labels:
+          severity: warning
+          category: saturation
+        annotations:
+          summary: "High CPU usage on {{ $labels.pod }}"
+          description: "CPU usage is {{ $value | humanizePercentage }} on {{ $labels.pod }}"
+          runbook_url: "https://runbooks.maas.com/HighCPU"
+
+      - alert: PodCrashLooping
+        expr: rate(kube_pod_container_status_restarts_total[15m]) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+          category: availability
+        annotations:
+          summary: "Pod {{ $labels.pod }} is crash looping"
+          description: "Pod {{ $labels.pod }} has restarted {{ $value }} times in the last 15 minutes"
+          runbook_url: "https://runbooks.maas.com/CrashLoop"
+
+  # ===== DATABASE ALERTS =====
+  - name: database
+    interval: 30s
+    rules:
+      - alert: PostgreSQLDown
+        expr: pg_up == 0
+        for: 2m
+        labels:
+          severity: critical
+          category: database
+        annotations:
+          summary: "PostgreSQL is down"
+          description: "PostgreSQL database {{ $labels.instance }} is down"
+          runbook_url: "https://runbooks.maas.com/PostgreSQLDown"
+
+      - alert: PostgreSQLHighConnections
+        expr: |
+          (
+            sum(pg_stat_database_numbackends) by (instance)
+            /
+            pg_settings_max_connections
+          ) > 0.8
+        for: 5m
+        labels:
+          severity: warning
+          category: database
+        annotations:
+          summary: "High PostgreSQL connections"
+          description: "PostgreSQL connections are at {{ $value | humanizePercentage }} on {{ $labels.instance }}"
+
+      - alert: PostgreSQLSlowQueries
+        expr: rate(pg_stat_activity_max_tx_duration[5m]) > 60
+        for: 5m
+        labels:
+          severity: warning
+          category: database
+        annotations:
+          summary: "PostgreSQL slow queries detected"
+          description: "Slow queries detected on {{ $labels.instance }} ({{ $value }}s average)"
+
+      - alert: PostgreSQLDeadlocks
+        expr: rate(pg_stat_database_deadlocks[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+          category: database
+        annotations:
+          summary: "PostgreSQL deadlocks detected"
+          description: "Deadlocks detected on {{ $labels.instance }}"
+
+  # ===== REDIS ALERTS =====
+  - name: redis
+    interval: 30s
+    rules:
+      - alert: RedisDown
+        expr: redis_up == 0
+        for: 2m
+        labels:
+          severity: critical
+          category: cache
+        annotations:
+          summary: "Redis is down"
+          description: "Redis instance {{ $labels.instance }} is down"
+          runbook_url: "https://runbooks.maas.com/RedisDown"
+
+      - alert: RedisHighMemoryUsage
+        expr: |
+          (
+            redis_memory_used_bytes
+            /
+            redis_memory_max_bytes
+          ) > 0.9
+        for: 5m
+        labels:
+          severity: warning
+          category: cache
+        annotations:
+          summary: "High Redis memory usage"
+          description: "Redis memory usage is {{ $value | humanizePercentage }} on {{ $labels.instance }}"
+
+      - alert: RedisHighFragmentation
+        expr: redis_mem_fragmentation_ratio > 1.5
+        for: 10m
+        labels:
+          severity: warning
+          category: cache
+        annotations:
+          summary: "High Redis memory fragmentation"
+          description: "Redis fragmentation ratio is {{ $value }} on {{ $labels.instance }}"
+
+      - alert: RedisEvictedKeys
+        expr: rate(redis_evicted_keys_total[5m]) > 100
+        for: 5m
+        labels:
+          severity: warning
+          category: cache
+        annotations:
+          summary: "Redis is evicting keys"
+          description: "Redis is evicting {{ $value }} keys/sec on {{ $labels.instance }}"
+
+  # ===== RABBITMQ ALERTS =====
+  - name: rabbitmq
+    interval: 30s
+    rules:
+      - alert: RabbitMQDown
+        expr: rabbitmq_up == 0
+        for: 2m
+        labels:
+          severity: critical
+          category: messaging
+        annotations:
+          summary: "RabbitMQ is down"
+          description: "RabbitMQ instance {{ $labels.instance }} is down"
+          runbook_url: "https://runbooks.maas.com/RabbitMQDown"
+
+      - alert: RabbitMQHighQueueSize
+        expr: rabbitmq_queue_messages > 10000
+        for: 10m
+        labels:
+          severity: warning
+          category: messaging
+        annotations:
+          summary: "High RabbitMQ queue size"
+          description: "Queue {{ $labels.queue }} has {{ $value }} messages"
+
+      - alert: RabbitMQNoConsumers
+        expr: rabbitmq_queue_consumers == 0 and rabbitmq_queue_messages > 0
+        for: 5m
+        labels:
+          severity: critical
+          category: messaging
+        annotations:
+          summary: "RabbitMQ queue has no consumers"
+          description: "Queue {{ $labels.queue }} has no consumers but {{ $value }} messages"
+
+      - alert: RabbitMQHighMemoryUsage
+        expr: |
+          (
+            rabbitmq_node_mem_used
+            /
+            rabbitmq_node_mem_limit
+          ) > 0.9
+        for: 5m
+        labels:
+          severity: warning
+          category: messaging
+        annotations:
+          summary: "High RabbitMQ memory usage"
+          description: "RabbitMQ memory usage is {{ $value | humanizePercentage }}"
+
+  # ===== BUSINESS METRICS ALERTS =====
+  - name: business_metrics
+    interval: 1m
+    rules:
+      - alert: BookingFailureRateHigh
+        expr: |
+          (
+            sum(rate(booking_failed_total[5m]))
+            /
+            sum(rate(booking_attempts_total[5m]))
+          ) > 0.1
+        for: 5m
+        labels:
+          severity: critical
+          category: business
+        annotations:
+          summary: "High booking failure rate"
+          description: "Booking failure rate is {{ $value | humanizePercentage }}"
+
+      - alert: PaymentFailureRateHigh
+        expr: |
+          (
+            sum(rate(payment_failed_total[5m]))
+            /
+            sum(rate(payment_attempts_total[5m]))
+          ) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+          category: business
+        annotations:
+          summary: "High payment failure rate"
+          description: "Payment failure rate is {{ $value | humanizePercentage }}"
+
+      - alert: LowBookingVolume
+        expr: rate(booking_created_total[5m]) < 0.1
+        for: 30m
+        labels:
+          severity: warning
+          category: business
+        annotations:
+          summary: "Low booking volume"
+          description: "Booking rate is {{ $value }}/s (expected > 0.1/s)"
+
+  # ===== KUBERNETES CLUSTER ALERTS =====
+  - name: kubernetes_cluster
+    interval: 30s
+    rules:
+      - alert: KubernetesNodeNotReady
+        expr: kube_node_status_condition{condition="Ready",status="true"} == 0
+        for: 5m
+        labels:
+          severity: critical
+          category: infrastructure
+        annotations:
+          summary: "Kubernetes node not ready"
+          description: "Node {{ $labels.node }} is not ready"
+
+      - alert: KubernetesPodNotReady
+        expr: kube_pod_status_phase{phase!~"Running|Succeeded"} > 0
+        for: 10m
+        labels:
+          severity: warning
+          category: infrastructure
+        annotations:
+          summary: "Pod {{ $labels.pod }} not ready"
+          description: "Pod {{ $labels.pod }} in namespace {{ $labels.namespace }} is in {{ $labels.phase }} state"
+
+      - alert: KubernetesDeploymentReplicasMismatch
+        expr: |
+          kube_deployment_spec_replicas
+          !=
+          kube_deployment_status_replicas_available
+        for: 10m
+        labels:
+          severity: warning
+          category: infrastructure
+        annotations:
+          summary: "Deployment replicas mismatch"
+          description: "Deployment {{ $labels.deployment }} has {{ $value }} replicas mismatch"
+
+      - alert: KubernetesPersistentVolumeFillingUp
+        expr: |
+          (
+            kubelet_volume_stats_used_bytes
+            /
+            kubelet_volume_stats_capacity_bytes
+          ) > 0.9
+        for: 5m
+        labels:
+          severity: warning
+          category: infrastructure
+        annotations:
+          summary: "PersistentVolume filling up"
+          description: "PV {{ $labels.persistentvolumeclaim }} is {{ $value | humanizePercentage }} full"
+
+  # ===== SLO ALERTS =====
+  - name: slo
+    interval: 1m
+    rules:
+      - alert: SLOErrorBudgetExhausted
+        expr: |
+          (
+            1 - (
+              sum(rate(http_requests_total{status!~"5.."}[30d]))
+              /
+              sum(rate(http_requests_total[30d]))
+            )
+          ) > 0.001
+        for: 1h
+        labels:
+          severity: critical
+          category: slo
+        annotations:
+          summary: "SLO error budget exhausted for {{ $labels.service }}"
+          description: "Service {{ $labels.service }} has exhausted its 99.9% error budget"
+          runbook_url: "https://runbooks.maas.com/SLOBudget"
+
+      - alert: SLOErrorBudgetBurning
+        expr: |
+          (
+            1 - (
+              sum(rate(http_requests_total{status!~"5.."}[1h]))
+              /
+              sum(rate(http_requests_total[1h]))
+            )
+          ) > 0.01
+        for: 15m
+        labels:
+          severity: warning
+          category: slo
+        annotations:
+          summary: "SLO error budget burning fast for {{ $labels.service }}"
+          description: "Service {{ $labels.service }} is burning error budget at 10x rate"

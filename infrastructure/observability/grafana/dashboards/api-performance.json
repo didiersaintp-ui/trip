@@ -1,0 +1,74 @@
+{
+  "title": "MaaS API Performance",
+  "uid": "maas-api-performance",
+  "tags": ["maas", "api", "performance"],
+  "timezone": "browser",
+  "schemaVersion": 27,
+  "version": 1,
+  "refresh": "10s",
+  "templating": {
+    "list": [
+      {
+        "name": "service",
+        "type": "query",
+        "datasource": "Prometheus",
+        "query": "label_values(http_requests_total, service)",
+        "refresh": 1,
+        "multi": false
+      }
+    ]
+  },
+  "panels": [
+    {
+      "datasource": "Prometheus",
+      "gridPos": {"h": 9, "w": 24, "x": 0, "y": 0},
+      "id": 1,
+      "targets": [
+        {"expr": "histogram_quantile(0.50, sum(rate(http_request_duration_seconds_bucket{service=\"$service\"}[5m])) by (endpoint, le))", "legendFormat": "{{endpoint}} p50"},
+        {"expr": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{service=\"$service\"}[5m])) by (endpoint, le))", "legendFormat": "{{endpoint}} p95"},
+        {"expr": "histogram_quantile(0.99, sum(rate(http_request_duration_seconds_bucket{service=\"$service\"}[5m])) by (endpoint, le))", "legendFormat": "{{endpoint}} p99"}
+      ],
+      "title": "API Latency by Endpoint",
+      "type": "timeseries",
+      "fieldConfig": {"defaults": {"unit": "s"}}
+    },
+    {
+      "datasource": "Prometheus",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 9},
+      "id": 2,
+      "targets": [{"expr": "sum(rate(http_requests_total{service=\"$service\"}[5m])) by (endpoint)", "legendFormat": "{{endpoint}}"}],
+      "title": "API Throughput by Endpoint",
+      "type": "timeseries",
+      "fieldConfig": {"defaults": {"unit": "reqps"}}
+    },
+    {
+      "datasource": "Prometheus",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 9},
+      "id": 3,
+      "targets": [
+        {"expr": "sum(rate(http_requests_total{service=\"$service\",status=~\"5..\"}[5m])) by (endpoint) / sum(rate(http_requests_total{service=\"$service\"}[5m])) by (endpoint)", "legendFormat": "{{endpoint}}"}
+      ],
+      "title": "API Error Rate by Endpoint",
+      "type": "timeseries",
+      "fieldConfig": {"defaults": {"unit": "percentunit", "max": 1, "min": 0}}
+    },
+    {
+      "datasource": "Prometheus",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 17},
+      "id": 4,
+      "targets": [{"expr": "sum(rate(http_requests_total{service=\"$service\"}[5m])) by (status)", "legendFormat": "{{status}}"}],
+      "title": "API Response Status Codes",
+      "type": "timeseries",
+      "fieldConfig": {"defaults": {"unit": "reqps"}}
+    },
+    {
+      "datasource": "Prometheus",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 17},
+      "id": 5,
+      "targets": [{"expr": "sum(http_request_size_bytes{service=\"$service\"}) by (endpoint)", "legendFormat": "{{endpoint}}"}],
+      "title": "API Request Size",
+      "type": "timeseries",
+      "fieldConfig": {"defaults": {"unit": "bytes"}}
+    }
+  ]
+}

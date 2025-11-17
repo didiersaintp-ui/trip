@@ -1,0 +1,15 @@
+apiVersion: v2
+name: payment-service
+description: MaaS Platform - Payment Service (Transactions, Billing, Invoices)
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+keywords:
+  - maas
+  - mobility
+  - payment
+  - billing
+home: https://github.com/your-org/maas-platform
+maintainers:
+  - name: MaaS Platform Team
+    email: team@maas-platform.com

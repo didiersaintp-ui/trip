@@ -1,0 +1,15 @@
+apiVersion: v2
+name: routing-service
+description: MaaS Platform - Routing Service (Route Planning, Multimodal Itineraries, GTFS Integration)
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+keywords:
+  - maas
+  - mobility
+  - routing
+  - trip-planning
+home: https://github.com/your-org/maas-platform
+maintainers:
+  - name: MaaS Platform Team
+    email: team@maas-platform.com

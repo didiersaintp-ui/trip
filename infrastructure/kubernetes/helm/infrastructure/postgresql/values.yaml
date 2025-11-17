@@ -1,0 +1,167 @@
+# PostgreSQL with PostGIS - Bitnami Chart
+# helm repo add bitnami https://charts.bitnami.com/bitnami
+# helm install postgres bitnami/postgresql -f values.yaml
+
+global:
+  postgresql:
+    auth:
+      username: maas_admin
+      password: ""  # Set via --set or sealed secrets
+      database: maas_master
+      postgresPassword: ""  # Set via --set or sealed secrets
+
+architecture: replication
+replication:
+  enabled: true
+  numSynchronousReplicas: 1
+  synchronousCommit: "on"
+
+primary:
+  name: primary
+  persistence:
+    enabled: true
+    size: 100Gi
+    storageClass: "fast-ssd"  # Adjust based on cloud provider
+  resources:
+    limits:
+      cpu: 4000m
+      memory: 4Gi
+    requests:
+      cpu: 2000m
+      memory: 2Gi
+  podAntiAffinity:
+    preset: hard
+  nodeSelector:
+    workload-type: database
+  tolerations:
+    - key: "database"
+      operator: "Equal"
+      value: "true"
+      effect: "NoSchedule"
+  initdb:
+    scripts:
+      01-init-databases.sql: |
+        CREATE DATABASE maas_users;
+        CREATE DATABASE maas_fleet;
+        CREATE DATABASE maas_routing;
+        CREATE DATABASE maas_booking;
+        CREATE DATABASE maas_payment;
+        CREATE DATABASE maas_notification;
+        CREATE DATABASE maas_analytics;
+        CREATE DATABASE maas_integration;
+
+        GRANT ALL PRIVILEGES ON DATABASE maas_users TO maas_admin;
+        GRANT ALL PRIVILEGES ON DATABASE maas_fleet TO maas_admin;
+        GRANT ALL PRIVILEGES ON DATABASE maas_routing TO maas_admin;
+        GRANT ALL PRIVILEGES ON DATABASE maas_booking TO maas_admin;
+        GRANT ALL PRIVILEGES ON DATABASE maas_payment TO maas_admin;
+        GRANT ALL PRIVILEGES ON DATABASE maas_notification TO maas_admin;
+        GRANT ALL PRIVILEGES ON DATABASE maas_analytics TO maas_admin;
+        GRANT ALL PRIVILEGES ON DATABASE maas_integration TO maas_admin;
+      02-enable-extensions.sql: |
+        \c maas_users;
+        CREATE EXTENSION IF NOT EXISTS postgis;
+        CREATE EXTENSION IF NOT EXISTS postgis_topology;
+        CREATE EXTENSION IF NOT EXISTS pg_trgm;
+        CREATE EXTENSION IF NOT EXISTS btree_gist;
+        CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+        \c maas_fleet;
+        CREATE EXTENSION IF NOT EXISTS postgis;
+        CREATE EXTENSION IF NOT EXISTS postgis_topology;
+        CREATE EXTENSION IF NOT EXISTS pg_trgm;
+        CREATE EXTENSION IF NOT EXISTS btree_gist;
+        CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+        \c maas_routing;
+        CREATE EXTENSION IF NOT EXISTS postgis;
+        CREATE EXTENSION IF NOT EXISTS postgis_topology;
+        CREATE EXTENSION IF NOT EXISTS pg_trgm;
+        CREATE EXTENSION IF NOT EXISTS btree_gist;
+        CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+        \c maas_booking;
+        CREATE EXTENSION IF NOT EXISTS postgis;
+        CREATE EXTENSION IF NOT EXISTS postgis_topology;
+        CREATE EXTENSION IF NOT EXISTS pg_trgm;
+        CREATE EXTENSION IF NOT EXISTS btree_gist;
+        CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+        \c maas_payment;
+        CREATE EXTENSION IF NOT EXISTS postgis;
+        CREATE EXTENSION IF NOT EXISTS postgis_topology;
+        CREATE EXTENSION IF NOT EXISTS pg_trgm;
+        CREATE EXTENSION IF NOT EXISTS btree_gist;
+        CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+        \c maas_notification;
+        CREATE EXTENSION IF NOT EXISTS postgis;
+        CREATE EXTENSION IF NOT EXISTS postgis_topology;
+        CREATE EXTENSION IF NOT EXISTS pg_trgm;
+        CREATE EXTENSION IF NOT EXISTS btree_gist;
+        CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+        \c maas_analytics;
+        CREATE EXTENSION IF NOT EXISTS postgis;
+        CREATE EXTENSION IF NOT EXISTS postgis_topology;
+        CREATE EXTENSION IF NOT EXISTS pg_trgm;
+        CREATE EXTENSION IF NOT EXISTS btree_gist;
+        CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+        \c maas_integration;
+        CREATE EXTENSION IF NOT EXISTS postgis;
+        CREATE EXTENSION IF NOT EXISTS postgis_topology;
+        CREATE EXTENSION IF NOT EXISTS pg_trgm;
+        CREATE EXTENSION IF NOT EXISTS btree_gist;
+        CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+readReplicas:
+  name: read
+  replicaCount: 2
+  persistence:
+    enabled: true
+    size: 100Gi
+    storageClass: "fast-ssd"
+  resources:
+    limits:
+      cpu: 2000m
+      memory: 2Gi
+    requests:
+      cpu: 1000m
+      memory: 1Gi
+  podAntiAffinity:
+    preset: hard
+  nodeSelector:
+    workload-type: database
+
+metrics:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+    interval: 30s
+
+backup:
+  enabled: true
+  cronjob:
+    schedule: "0 2 * * *"  # Daily at 2 AM
+    storage:
+      size: 200Gi
+      storageClass: "standard"
+
+postgresqlExtendedConf:
+  maxConnections: "500"
+  sharedBuffers: "1GB"
+  effectiveCacheSize: "3GB"
+  maintenanceWorkMem: "256MB"
+  checkpointCompletionTarget: "0.9"
+  walBuffers: "16MB"
+  defaultStatisticsTarget: "100"
+  randomPageCost: "1.1"
+  effectiveIoConcurrency: "200"
+  workMem: "2621kB"
+  minWalSize: "1GB"
+  maxWalSize: "4GB"
+  maxWorkerProcesses: "4"
+  maxParallelWorkersPerGather: "2"
+  maxParallelWorkers: "4"
+  maxParallelMaintenanceWorkers: "2"

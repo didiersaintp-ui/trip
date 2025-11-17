@@ -1,0 +1,111 @@
+---
+# Jaeger Query Service (UI)
+apiVersion: v1
+kind: Service
+metadata:
+  name: jaeger-query
+  namespace: monitoring
+  labels:
+    app: jaeger
+    component: query
+spec:
+  type: ClusterIP
+  ports:
+    - name: ui
+      port: 16686
+      targetPort: ui
+      protocol: TCP
+    - name: metrics
+      port: 16687
+      targetPort: 16687
+      protocol: TCP
+  selector:
+    app: jaeger
+
+---
+# Jaeger Collector Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: jaeger-collector
+  namespace: monitoring
+  labels:
+    app: jaeger
+    component: collector
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "14269"
+spec:
+  type: ClusterIP
+  ports:
+    - name: grpc
+      port: 14250
+      targetPort: grpc
+      protocol: TCP
+    - name: http-thrift
+      port: 14268
+      targetPort: http-thrift
+      protocol: TCP
+    - name: zipkin
+      port: 9411
+      targetPort: zipkin
+      protocol: TCP
+    - name: otlp-grpc
+      port: 4317
+      targetPort: otlp-grpc
+      protocol: TCP
+    - name: otlp-http
+      port: 4318
+      targetPort: otlp-http
+      protocol: TCP
+    - name: admin
+      port: 14269
+      targetPort: admin
+      protocol: TCP
+  selector:
+    app: jaeger
+
+---
+# Jaeger Agent Service (UDP)
+apiVersion: v1
+kind: Service
+metadata:
+  name: jaeger-agent
+  namespace: monitoring
+  labels:
+    app: jaeger
+    component: agent
+spec:
+  type: ClusterIP
+  clusterIP: None
+  ports:
+    - name: compact
+      port: 6831
+      targetPort: compact
+      protocol: UDP
+    - name: binary
+      port: 6832
+      targetPort: binary
+      protocol: UDP
+  selector:
+    app: jaeger
+
+---
+# Jaeger External Access (NodePort)
+apiVersion: v1
+kind: Service
+metadata:
+  name: jaeger-external
+  namespace: monitoring
+  labels:
+    app: jaeger
+spec:
+  type: NodePort
+  ports:
+    - name: ui
+      port: 16686
+      targetPort: ui
+      nodePort: 30686
+      protocol: TCP
+  selector:
+    app: jaeger

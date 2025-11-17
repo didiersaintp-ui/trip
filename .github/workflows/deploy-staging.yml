@@ -1,0 +1,411 @@
+name: Deploy to Staging
+
+on:
+  push:
+    tags:
+      - 'v*.*.*-rc*'
+      - 'v*.*.*-beta*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version/Tag to deploy'
+        required: true
+        type: string
+
+env:
+  ENVIRONMENT: staging
+  NAMESPACE: maas-staging
+  REGISTRY: ghcr.io
+  IMAGE_PREFIX: ${{ github.repository_owner }}/maas
+
+permissions:
+  contents: read
+  packages: read
+  id-token: write
+  deployments: write
+
+jobs:
+  # Job 1: Pre-deployment validation
+  pre-deployment:
+    name: Pre-Deployment Validation
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.version || github.ref }}
+
+      - name: Validate version format
+        run: |
+          VERSION="${{ inputs.version || github.ref_name }}"
+          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+|-beta[0-9]+)?$ ]]; then
+            echo "Invalid version format: $VERSION"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> $GITHUB_ENV
+
+      - name: Check if Docker images exist
+        run: |
+          VERSION="${{ env.VERSION }}"
+          services=(
+            "booking-service"
+            "user-service"
+            "payment-service"
+            "notification-service"
+            "routing-service"
+            "geocoding-service"
+            "realtime-service"
+            "data-ingestor"
+          )
+
+          for service in "${services[@]}"; do
+            IMAGE="${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}-${service}:${VERSION}"
+            echo "Checking if image exists: $IMAGE"
+
+            # This would normally use docker manifest inspect or skopeo
+            # For GitHub Container Registry, we can use the GitHub API
+            echo "Image check for $service would be performed here"
+          done
+
+      - name: Validate Kubernetes manifests
+        run: |
+          wget https://github.com/instrumenta/kubeval/releases/latest/download/kubeval-linux-amd64.tar.gz
+          tar xf kubeval-linux-amd64.tar.gz
+          sudo mv kubeval /usr/local/bin
+          find infrastructure/kubernetes -name "*.yaml" -type f -exec kubeval {} \;
+
+  # Job 2: Manual approval
+  approval:
+    name: Manual Approval Required
+    runs-on: ubuntu-latest
+    needs: pre-deployment
+    environment:
+      name: staging-approval
+
+    steps:
+      - name: Request approval
+        run: |
+          echo "Deployment to staging requires manual approval"
+          echo "Version: ${{ inputs.version || github.ref_name }}"
+          echo "Triggered by: ${{ github.actor }}"
+
+  # Job 3: Deploy to staging
+  deploy-to-staging:
+    name: Deploy to Staging
+    runs-on: ubuntu-latest
+    needs: approval
+    environment:
+      name: staging
+      url: https://staging.maas.example.com
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.version || github.ref }}
+
+      - name: Setup kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Configure Kubernetes context
+        run: |
+          mkdir -p $HOME/.kube
+          echo "${{ secrets.KUBECONFIG_STAGING }}" | base64 -d > $HOME/.kube/config
+          chmod 600 $HOME/.kube/config
+
+      - name: Verify cluster connection
+        run: |
+          kubectl cluster-info
+          kubectl get nodes
+
+      - name: Create namespace
+        run: |
+          kubectl create namespace ${{ env.NAMESPACE }} --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Create secrets
+        run: |
+          kubectl create secret docker-registry ghcr-secret \
+            --docker-server=${{ env.REGISTRY }} \
+            --docker-username=${{ github.actor }} \
+            --docker-password=${{ secrets.GITHUB_TOKEN }} \
+            --namespace=${{ env.NAMESPACE }} \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+          kubectl create secret generic maas-secrets \
+            --from-literal=database-password=${{ secrets.DB_PASSWORD_STAGING }} \
+            --from-literal=redis-password=${{ secrets.REDIS_PASSWORD_STAGING }} \
+            --from-literal=rabbitmq-password=${{ secrets.RABBITMQ_PASSWORD_STAGING }} \
+            --from-literal=jwt-secret=${{ secrets.JWT_SECRET_STAGING }} \
+            --from-literal=stripe-api-key=${{ secrets.STRIPE_API_KEY_STAGING }} \
+            --namespace=${{ env.NAMESPACE }} \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Deploy infrastructure
+        run: |
+          kubectl apply -f infrastructure/kubernetes/configmaps/ -n ${{ env.NAMESPACE }}
+          kubectl apply -f infrastructure/kubernetes/infrastructure/ -n ${{ env.NAMESPACE }}
+
+          kubectl wait --for=condition=ready pod -l app=postgresql -n ${{ env.NAMESPACE }} --timeout=300s || true
+          kubectl wait --for=condition=ready pod -l app=redis -n ${{ env.NAMESPACE }} --timeout=300s || true
+          kubectl wait --for=condition=ready pod -l app=rabbitmq -n ${{ env.NAMESPACE }} --timeout=300s || true
+
+      - name: Run database migrations
+        run: |
+          for service in booking user payment notification routing geocoding realtime; do
+            echo "Running migrations for $service-service"
+            kubectl apply -f infrastructure/kubernetes/migrations/${service}-migration-job.yaml -n ${{ env.NAMESPACE }}
+            kubectl wait --for=condition=complete job/${service}-migration -n ${{ env.NAMESPACE }} --timeout=300s || true
+          done
+
+      - name: Deploy microservices
+        run: |
+          VERSION="${{ inputs.version || github.ref_name }}"
+
+          for service in booking-service user-service payment-service notification-service routing-service geocoding-service realtime-service data-ingestor; do
+            echo "Deploying $service with version $VERSION"
+
+            cat infrastructure/kubernetes/services/${service}/deployment.yaml | \
+              sed "s|image:.*${service}:.*|image: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}-${service}:${VERSION}|g" | \
+              kubectl apply -f - -n ${{ env.NAMESPACE }}
+
+            kubectl apply -f infrastructure/kubernetes/services/${service}/service.yaml -n ${{ env.NAMESPACE }}
+          done
+
+      - name: Deploy API Gateway & Ingress
+        run: |
+          kubectl apply -f infrastructure/kubernetes/gateway/ -n ${{ env.NAMESPACE }}
+          kubectl apply -f infrastructure/kubernetes/ingress/ -n ${{ env.NAMESPACE }}
+
+      - name: Wait for deployments
+        run: |
+          kubectl wait --for=condition=available deployment --all -n ${{ env.NAMESPACE }} --timeout=600s
+
+      - name: Get deployment status
+        run: |
+          kubectl get all -n ${{ env.NAMESPACE }}
+
+  # Job 4: Integration tests
+  integration-tests:
+    name: Integration Tests
+    runs-on: ubuntu-latest
+    needs: deploy-to-staging
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Configure test environment
+        run: |
+          echo "API_BASE_URL=https://staging.maas.example.com" >> $GITHUB_ENV
+
+      - name: Run integration tests
+        run: |
+          dotnet test tests/**/*.IntegrationTests.csproj \
+            --configuration Release \
+            --logger "trx;LogFileName=integration-test-results.trx" \
+            --results-directory ./test-results \
+            --verbosity normal
+        env:
+          TEST_ENVIRONMENT: staging
+          API_BASE_URL: https://staging.maas.example.com
+          TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL }}
+          TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-test-results
+          path: test-results/
+
+  # Job 5: Performance tests
+  performance-tests:
+    name: Performance Tests
+    runs-on: ubuntu-latest
+    needs: deploy-to-staging
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup k6
+        run: |
+          sudo gpg -k
+          sudo gpg --no-default-keyring --keyring /usr/share/keyrings/k6-archive-keyring.gpg --keyserver hkp://keyserver.ubuntu.com:80 --recv-keys C5AD17C747E3415A3642D57D77C6C491D6AC1D69
+          echo "deb [signed-by=/usr/share/keyrings/k6-archive-keyring.gpg] https://dl.k6.io/deb stable main" | sudo tee /etc/apt/sources.list.d/k6.list
+          sudo apt-get update
+          sudo apt-get install k6
+
+      - name: Run performance tests
+        run: |
+          # Run k6 load tests
+          k6 run tests/performance/load-test.js \
+            --out json=performance-results.json \
+            --summary-export=summary.json
+        env:
+          API_BASE_URL: https://staging.maas.example.com
+          VUS: 50
+          DURATION: 5m
+
+      - name: Upload performance results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: performance-results
+          path: |
+            performance-results.json
+            summary.json
+
+      - name: Check performance thresholds
+        run: |
+          # Extract metrics and check against thresholds
+          if [ -f summary.json ]; then
+            echo "Performance test summary:"
+            cat summary.json
+
+            # Check if performance meets requirements
+            # This is a simplified check - adjust based on your metrics
+            AVG_RESPONSE_TIME=$(jq '.metrics.http_req_duration.avg' summary.json)
+            P95_RESPONSE_TIME=$(jq '.metrics.http_req_duration["p(95)"]' summary.json)
+            ERROR_RATE=$(jq '.metrics.http_req_failed.rate' summary.json)
+
+            echo "Average Response Time: ${AVG_RESPONSE_TIME}ms"
+            echo "P95 Response Time: ${P95_RESPONSE_TIME}ms"
+            echo "Error Rate: ${ERROR_RATE}%"
+
+            # Fail if thresholds are exceeded
+            if (( $(echo "$P95_RESPONSE_TIME > 2000" | bc -l) )); then
+              echo "::error::P95 response time exceeds 2000ms threshold"
+              exit 1
+            fi
+
+            if (( $(echo "$ERROR_RATE > 0.01" | bc -l) )); then
+              echo "::error::Error rate exceeds 1% threshold"
+              exit 1
+            fi
+          fi
+
+  # Job 6: E2E tests
+  e2e-tests:
+    name: End-to-End Tests
+    runs-on: ubuntu-latest
+    needs: deploy-to-staging
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Playwright
+        run: |
+          npm init -y
+          npm install -D @playwright/test
+          npx playwright install --with-deps
+
+      - name: Run E2E tests
+        run: |
+          # Run Playwright E2E tests
+          if [ -d "tests/e2e" ]; then
+            npx playwright test tests/e2e
+          fi
+        env:
+          BASE_URL: https://staging.maas.example.com
+
+      - name: Upload E2E test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-test-results
+          path: test-results/
+
+  # Job 7: Deployment summary
+  deployment-summary:
+    name: Deployment Summary
+    runs-on: ubuntu-latest
+    needs: [deploy-to-staging, integration-tests, performance-tests, e2e-tests]
+    if: always()
+
+    steps:
+      - name: Generate summary
+        run: |
+          echo "## Deployment Summary - Staging Environment" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Deployment Information" >> $GITHUB_STEP_SUMMARY
+          echo "- **Environment:** Staging" >> $GITHUB_STEP_SUMMARY
+          echo "- **Version:** ${{ inputs.version || github.ref_name }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Triggered by:** ${{ github.actor }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Timestamp:** $(date -u +'%Y-%m-%d %H:%M:%S UTC')" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Test Results" >> $GITHUB_STEP_SUMMARY
+          echo "- Deployment: ${{ needs.deploy-to-staging.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Integration Tests: ${{ needs.integration-tests.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Performance Tests: ${{ needs.performance-tests.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- E2E Tests: ${{ needs.e2e-tests.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          if [[ "${{ needs.deploy-to-staging.result }}" == "success" ]] && \
+             [[ "${{ needs.integration-tests.result }}" == "success" ]] && \
+             [[ "${{ needs.performance-tests.result }}" == "success" ]] && \
+             [[ "${{ needs.e2e-tests.result }}" == "success" ]]; then
+            echo "✅ All tests passed! Ready for production deployment." >> $GITHUB_STEP_SUMMARY
+          else
+            echo "❌ Some tests failed. Review before proceeding to production." >> $GITHUB_STEP_SUMMARY
+          fi
+
+      - name: Send Slack notification
+        if: always()
+        uses: slackapi/slack-github-action@v1
+        with:
+          webhook-url: ${{ secrets.SLACK_WEBHOOK_URL }}
+          payload: |
+            {
+              "text": "Deployment to Staging Environment",
+              "blocks": [
+                {
+                  "type": "header",
+                  "text": {
+                    "type": "plain_text",
+                    "text": "${{ needs.deploy-to-staging.result == 'success' && '✅' || '❌' }} Deployment to Staging"
+                  }
+                },
+                {
+                  "type": "section",
+                  "fields": [
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Environment:*\nStaging"
+                    },
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Version:*\n${{ inputs.version || github.ref_name }}"
+                    },
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Deployment:*\n${{ needs.deploy-to-staging.result }}"
+                    },
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Tests:*\nIntegration: ${{ needs.integration-tests.result }}\nPerformance: ${{ needs.performance-tests.result }}\nE2E: ${{ needs.e2e-tests.result }}"
+                    }
+                  ]
+                },
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "<${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Deployment>"
+                  }
+                }
+              ]
+            }

@@ -1,0 +1,351 @@
+name: Deploy to Development
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+env:
+  ENVIRONMENT: dev
+  NAMESPACE: maas-dev
+  REGISTRY: ghcr.io
+  IMAGE_PREFIX: ${{ github.repository_owner }}/maas
+
+permissions:
+  contents: read
+  packages: read
+  id-token: write
+
+jobs:
+  # Job 1: Pre-deployment checks
+  pre-deployment:
+    name: Pre-Deployment Checks
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Validate Kubernetes manifests
+        run: |
+          # Install kubeval
+          wget https://github.com/instrumenta/kubeval/releases/latest/download/kubeval-linux-amd64.tar.gz
+          tar xf kubeval-linux-amd64.tar.gz
+          sudo mv kubeval /usr/local/bin
+
+          # Validate all Kubernetes manifests
+          find infrastructure/kubernetes -name "*.yaml" -type f | while read file; do
+            echo "Validating $file"
+            kubeval "$file"
+          done
+
+      - name: Lint Helm charts
+        if: hashFiles('infrastructure/helm/**') != ''
+        run: |
+          curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+          helm lint infrastructure/helm/*
+
+  # Job 2: Deploy to Kubernetes
+  deploy-to-k8s:
+    name: Deploy to Kubernetes
+    runs-on: ubuntu-latest
+    needs: pre-deployment
+    environment:
+      name: development
+      url: https://dev.maas.example.com
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup kubectl
+        uses: azure/setup-kubectl@v4
+        with:
+          version: 'latest'
+
+      - name: Configure Kubernetes context
+        run: |
+          mkdir -p $HOME/.kube
+          echo "${{ secrets.KUBECONFIG_DEV }}" | base64 -d > $HOME/.kube/config
+          chmod 600 $HOME/.kube/config
+
+      - name: Verify cluster connection
+        run: |
+          kubectl cluster-info
+          kubectl get nodes
+
+      - name: Create namespace if not exists
+        run: |
+          kubectl create namespace ${{ env.NAMESPACE }} --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Create image pull secret
+        run: |
+          kubectl create secret docker-registry ghcr-secret \
+            --docker-server=${{ env.REGISTRY }} \
+            --docker-username=${{ github.actor }} \
+            --docker-password=${{ secrets.GITHUB_TOKEN }} \
+            --namespace=${{ env.NAMESPACE }} \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Create ConfigMaps
+        run: |
+          # Apply all ConfigMaps
+          kubectl apply -f infrastructure/kubernetes/configmaps/ -n ${{ env.NAMESPACE }}
+
+      - name: Create Secrets
+        run: |
+          # Create secrets from GitHub Secrets
+          kubectl create secret generic maas-secrets \
+            --from-literal=database-password=${{ secrets.DB_PASSWORD_DEV }} \
+            --from-literal=redis-password=${{ secrets.REDIS_PASSWORD_DEV }} \
+            --from-literal=rabbitmq-password=${{ secrets.RABBITMQ_PASSWORD_DEV }} \
+            --from-literal=jwt-secret=${{ secrets.JWT_SECRET_DEV }} \
+            --namespace=${{ env.NAMESPACE }} \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Deploy infrastructure services
+        run: |
+          # Deploy PostgreSQL, Redis, RabbitMQ
+          kubectl apply -f infrastructure/kubernetes/infrastructure/ -n ${{ env.NAMESPACE }}
+
+          # Wait for infrastructure to be ready
+          kubectl wait --for=condition=ready pod -l app=postgresql -n ${{ env.NAMESPACE }} --timeout=300s || true
+          kubectl wait --for=condition=ready pod -l app=redis -n ${{ env.NAMESPACE }} --timeout=300s || true
+          kubectl wait --for=condition=ready pod -l app=rabbitmq -n ${{ env.NAMESPACE }} --timeout=300s || true
+
+      - name: Run database migrations
+        run: |
+          # Apply database migrations for each service
+          for service in booking user payment notification routing geocoding realtime; do
+            echo "Running migrations for $service-service"
+            kubectl apply -f infrastructure/kubernetes/migrations/${service}-migration-job.yaml -n ${{ env.NAMESPACE }}
+
+            # Wait for migration job to complete
+            kubectl wait --for=condition=complete job/${service}-migration -n ${{ env.NAMESPACE }} --timeout=300s || true
+          done
+
+      - name: Deploy microservices
+        run: |
+          # Update image tags in deployment files
+          export IMAGE_TAG=${{ github.sha }}
+
+          # Deploy all microservices
+          for service in booking-service user-service payment-service notification-service routing-service geocoding-service realtime-service data-ingestor; do
+            echo "Deploying $service"
+
+            # Update image tag
+            cat infrastructure/kubernetes/services/${service}/deployment.yaml | \
+              sed "s|image:.*${service}:.*|image: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}-${service}:${IMAGE_TAG}|g" | \
+              kubectl apply -f - -n ${{ env.NAMESPACE }}
+
+            # Apply service
+            kubectl apply -f infrastructure/kubernetes/services/${service}/service.yaml -n ${{ env.NAMESPACE }}
+          done
+
+      - name: Deploy API Gateway
+        run: |
+          kubectl apply -f infrastructure/kubernetes/gateway/ -n ${{ env.NAMESPACE }}
+
+      - name: Wait for deployments to be ready
+        run: |
+          echo "Waiting for all deployments to be ready..."
+          kubectl wait --for=condition=available deployment --all -n ${{ env.NAMESPACE }} --timeout=600s
+
+      - name: Get deployment status
+        run: |
+          echo "=== Deployments ==="
+          kubectl get deployments -n ${{ env.NAMESPACE }}
+          echo ""
+          echo "=== Pods ==="
+          kubectl get pods -n ${{ env.NAMESPACE }}
+          echo ""
+          echo "=== Services ==="
+          kubectl get services -n ${{ env.NAMESPACE }}
+
+  # Job 3: Health checks
+  health-checks:
+    name: Health Checks
+    runs-on: ubuntu-latest
+    needs: deploy-to-k8s
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure Kubernetes context
+        run: |
+          mkdir -p $HOME/.kube
+          echo "${{ secrets.KUBECONFIG_DEV }}" | base64 -d > $HOME/.kube/config
+
+      - name: Wait for services to be healthy
+        run: |
+          services=(
+            "booking-service"
+            "user-service"
+            "payment-service"
+            "notification-service"
+            "routing-service"
+            "geocoding-service"
+            "realtime-service"
+            "data-ingestor"
+          )
+
+          for service in "${services[@]}"; do
+            echo "Checking health for $service"
+            max_attempts=30
+            attempt=0
+
+            while [ $attempt -lt $max_attempts ]; do
+              if kubectl exec -n ${{ env.NAMESPACE }} \
+                deployment/$service -- \
+                wget --spider -q http://localhost:8080/health 2>/dev/null; then
+                echo "✅ $service is healthy"
+                break
+              fi
+
+              attempt=$((attempt + 1))
+              echo "Attempt $attempt/$max_attempts - $service not ready yet..."
+              sleep 10
+            done
+
+            if [ $attempt -eq $max_attempts ]; then
+              echo "❌ $service failed health check"
+              exit 1
+            fi
+          done
+
+      - name: Check service endpoints
+        run: |
+          echo "=== Service Endpoints ==="
+          kubectl get endpoints -n ${{ env.NAMESPACE }}
+
+  # Job 4: Smoke tests
+  smoke-tests:
+    name: Smoke Tests
+    runs-on: ubuntu-latest
+    needs: health-checks
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Configure Kubernetes context
+        run: |
+          mkdir -p $HOME/.kube
+          echo "${{ secrets.KUBECONFIG_DEV }}" | base64 -d > $HOME/.kube/config
+
+      - name: Port-forward API Gateway
+        run: |
+          kubectl port-forward -n ${{ env.NAMESPACE }} service/api-gateway 8080:80 &
+          sleep 5
+
+      - name: Run smoke tests
+        run: |
+          # Basic API connectivity tests
+          echo "Testing API Gateway..."
+          curl -f http://localhost:8080/health || exit 1
+
+          echo "Testing User Service..."
+          curl -f http://localhost:8080/api/users/health || exit 1
+
+          echo "Testing Booking Service..."
+          curl -f http://localhost:8080/api/bookings/health || exit 1
+
+          echo "All smoke tests passed!"
+
+      - name: Run integration smoke tests
+        if: hashFiles('tests/**/SmokeTests.csproj') != ''
+        run: |
+          dotnet test tests/**/SmokeTests.csproj \
+            --configuration Release \
+            --logger "trx;LogFileName=smoke-test-results.trx" \
+            --results-directory ./smoke-results
+        env:
+          API_BASE_URL: http://localhost:8080
+
+  # Job 5: Deployment summary
+  deployment-summary:
+    name: Deployment Summary
+    runs-on: ubuntu-latest
+    needs: [deploy-to-k8s, health-checks, smoke-tests]
+    if: always()
+
+    steps:
+      - name: Configure Kubernetes context
+        run: |
+          mkdir -p $HOME/.kube
+          echo "${{ secrets.KUBECONFIG_DEV }}" | base64 -d > $HOME/.kube/config
+
+      - name: Generate deployment summary
+        run: |
+          echo "## Deployment Summary - Development Environment" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Deployment Information" >> $GITHUB_STEP_SUMMARY
+          echo "- **Environment:** Development" >> $GITHUB_STEP_SUMMARY
+          echo "- **Namespace:** ${{ env.NAMESPACE }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Commit:** ${{ github.sha }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Triggered by:** ${{ github.actor }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Timestamp:** $(date -u +'%Y-%m-%d %H:%M:%S UTC')" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Deployment Status" >> $GITHUB_STEP_SUMMARY
+          echo "- Pre-deployment: ${{ needs.pre-deployment.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Deploy to K8s: ${{ needs.deploy-to-k8s.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Health Checks: ${{ needs.health-checks.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Smoke Tests: ${{ needs.smoke-tests.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Deployed Services" >> $GITHUB_STEP_SUMMARY
+          kubectl get deployments -n ${{ env.NAMESPACE }} -o custom-columns=NAME:.metadata.name,READY:.status.readyReplicas,AVAILABLE:.status.availableReplicas,IMAGE:.spec.template.spec.containers[0].image >> $GITHUB_STEP_SUMMARY
+
+      - name: Send Slack notification
+        if: always()
+        uses: slackapi/slack-github-action@v1
+        with:
+          webhook-url: ${{ secrets.SLACK_WEBHOOK_URL }}
+          payload: |
+            {
+              "text": "Deployment to Development Environment",
+              "blocks": [
+                {
+                  "type": "header",
+                  "text": {
+                    "type": "plain_text",
+                    "text": "${{ needs.deploy-to-k8s.result == 'success' && '✅' || '❌' }} Deployment to Development"
+                  }
+                },
+                {
+                  "type": "section",
+                  "fields": [
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Environment:*\nDevelopment"
+                    },
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Status:*\n${{ needs.deploy-to-k8s.result }}"
+                    },
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Commit:*\n${{ github.sha }}"
+                    },
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Author:*\n${{ github.actor }}"
+                    }
+                  ]
+                },
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "<${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Deployment>"
+                  }
+                }
+              ]
+            }

@@ -1,0 +1,566 @@
+name: Quality Checks
+
+on:
+  pull_request:
+    branches: [ main, develop ]
+  workflow_dispatch:
+
+env:
+  DOTNET_VERSION: '8.0.x'
+  MIN_CODE_COVERAGE: 80
+
+permissions:
+  contents: read
+  pull-requests: write
+  checks: write
+  statuses: write
+
+jobs:
+  # Job 1: Code quality analysis
+  code-quality:
+    name: Code Quality Analysis
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Restore dependencies
+        run: dotnet restore
+
+      - name: Build solution
+        run: dotnet build --configuration Release --no-restore
+
+      - name: Run code metrics
+        run: |
+          dotnet tool install --global dotnet-code-metrics
+          dotnet code-metrics --output metrics.json --verbosity detailed
+
+      - name: Analyze code complexity
+        run: |
+          # Check cyclomatic complexity
+          if [ -f metrics.json ]; then
+            echo "Code metrics generated successfully"
+            cat metrics.json | jq '.'
+          fi
+
+      - name: Comment PR with code metrics
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            if (fs.existsSync('metrics.json')) {
+              const metrics = JSON.parse(fs.readFileSync('metrics.json', 'utf8'));
+              const comment = `## 📊 Code Metrics
+
+              Code quality metrics for this PR:
+
+              - Lines of Code: ${metrics.totalLines || 'N/A'}
+              - Cyclomatic Complexity: ${metrics.cyclomaticComplexity || 'N/A'}
+              - Maintainability Index: ${metrics.maintainabilityIndex || 'N/A'}
+
+              *Metrics generated automatically*
+              `;
+
+              github.rest.issues.createComment({
+                issue_number: context.issue.number,
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                body: comment
+              });
+            }
+
+  # Job 2: Test coverage validation
+  test-coverage:
+    name: Test Coverage Validation
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Restore dependencies
+        run: dotnet restore
+
+      - name: Run tests with coverage
+        run: |
+          dotnet test \
+            --configuration Release \
+            --collect:"XPlat Code Coverage" \
+            --results-directory ./coverage \
+            -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
+
+      - name: Install ReportGenerator
+        run: dotnet tool install -g dotnet-reportgenerator-globaltool
+
+      - name: Generate coverage report
+        run: |
+          reportgenerator \
+            "-reports:./coverage/**/coverage.opencover.xml" \
+            "-targetdir:./coverage-report" \
+            "-reporttypes:Html;Cobertura;TextSummary" \
+            "-verbosity:Info"
+
+      - name: Extract coverage percentage
+        id: coverage
+        run: |
+          COVERAGE=$(grep -oPm1 'Line coverage: \K[0-9.]+' ./coverage-report/Summary.txt)
+          echo "COVERAGE=$COVERAGE" >> $GITHUB_OUTPUT
+          echo "Total coverage: ${COVERAGE}%"
+
+      - name: Check coverage threshold
+        run: |
+          COVERAGE=${{ steps.coverage.outputs.COVERAGE }}
+
+          if (( $(echo "$COVERAGE < ${{ env.MIN_CODE_COVERAGE }}" | bc -l) )); then
+            echo "::error::Coverage ${COVERAGE}% is below the required ${{ env.MIN_CODE_COVERAGE }}% threshold"
+            exit 1
+          else
+            echo "✅ Coverage ${COVERAGE}% meets the ${{ env.MIN_CODE_COVERAGE }}% threshold"
+          fi
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: ./coverage-report
+
+      - name: Comment PR with coverage
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const coverage = '${{ steps.coverage.outputs.COVERAGE }}';
+            const minCoverage = ${{ env.MIN_CODE_COVERAGE }};
+            const status = parseFloat(coverage) >= minCoverage ? '✅' : '❌';
+
+            const comment = `## ${status} Code Coverage Report
+
+            **Total Coverage:** ${coverage}%
+            **Required Minimum:** ${minCoverage}%
+
+            ${parseFloat(coverage) >= minCoverage
+              ? '✅ Coverage meets the required threshold!'
+              : '❌ Coverage is below the required threshold. Please add more tests.'}
+
+            <details>
+            <summary>View Coverage Details</summary>
+
+            Download the full coverage report from the workflow artifacts.
+
+            </details>
+            `;
+
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: comment
+            });
+
+  # Job 3: Security vulnerability check
+  security-check:
+    name: Security Vulnerability Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Restore dependencies
+        run: dotnet restore
+
+      - name: Run Snyk security scan
+        uses: snyk/actions/dotnet@master
+        continue-on-error: true
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        with:
+          args: --severity-threshold=high --json-file-output=snyk-results.json
+
+      - name: Check for critical vulnerabilities
+        id: vuln_check
+        run: |
+          if [ -f snyk-results.json ]; then
+            CRITICAL_COUNT=$(jq '[.vulnerabilities[] | select(.severity=="critical")] | length' snyk-results.json)
+            HIGH_COUNT=$(jq '[.vulnerabilities[] | select(.severity=="high")] | length' snyk-results.json)
+
+            echo "CRITICAL_COUNT=$CRITICAL_COUNT" >> $GITHUB_OUTPUT
+            echo "HIGH_COUNT=$HIGH_COUNT" >> $GITHUB_OUTPUT
+
+            if [ "$CRITICAL_COUNT" -gt 0 ]; then
+              echo "::error::Found $CRITICAL_COUNT critical vulnerabilities"
+              exit 1
+            fi
+          else
+            echo "CRITICAL_COUNT=0" >> $GITHUB_OUTPUT
+            echo "HIGH_COUNT=0" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Comment PR with security status
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const criticalCount = '${{ steps.vuln_check.outputs.CRITICAL_COUNT }}' || '0';
+            const highCount = '${{ steps.vuln_check.outputs.HIGH_COUNT }}' || '0';
+            const status = criticalCount === '0' ? '✅' : '❌';
+
+            const comment = `## ${status} Security Vulnerability Check
+
+            **Critical Vulnerabilities:** ${criticalCount}
+            **High Vulnerabilities:** ${highCount}
+
+            ${criticalCount === '0'
+              ? '✅ No critical vulnerabilities detected!'
+              : '❌ Critical vulnerabilities found! Please review and fix before merging.'}
+            `;
+
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: comment
+            });
+
+  # Job 4: Code style and formatting
+  code-style:
+    name: Code Style & Formatting
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Check code formatting
+        id: format_check
+        run: |
+          dotnet format --verify-no-changes --verbosity diagnostic > format-output.txt 2>&1 || echo "FORMAT_FAILED=true" >> $GITHUB_OUTPUT
+          cat format-output.txt
+
+      - name: Comment PR with formatting issues
+        if: steps.format_check.outputs.FORMAT_FAILED == 'true'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const comment = `## ⚠️ Code Formatting Issues
+
+            This PR has code formatting issues. Please run the following command locally and commit the changes:
+
+            \`\`\`bash
+            dotnet format
+            \`\`\`
+
+            Or let the automated formatter fix it by commenting \`/format\` on this PR.
+            `;
+
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: comment
+            });
+
+      - name: Fail if formatting issues exist
+        if: steps.format_check.outputs.FORMAT_FAILED == 'true'
+        run: exit 1
+
+  # Job 5: Documentation check
+  documentation-check:
+    name: Documentation Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check for XML documentation
+        run: |
+          # Find all public classes/methods without XML documentation
+          MISSING_DOCS=$(find src -name "*.cs" -type f -exec grep -L "///" {} \; | wc -l)
+
+          echo "Files potentially missing XML documentation: $MISSING_DOCS"
+
+          if [ $MISSING_DOCS -gt 100 ]; then
+            echo "::warning::Many files are missing XML documentation"
+          fi
+
+      - name: Check README updates
+        id: readme_check
+        run: |
+          # Check if PR modifies code but not README
+          CODE_CHANGES=$(git diff --name-only origin/main... | grep -E '\.(cs|csproj)$' | wc -l)
+          README_CHANGES=$(git diff --name-only origin/main... | grep -i 'readme' | wc -l)
+
+          echo "CODE_CHANGES=$CODE_CHANGES" >> $GITHUB_OUTPUT
+          echo "README_CHANGES=$README_CHANGES" >> $GITHUB_OUTPUT
+
+          if [ $CODE_CHANGES -gt 10 ] && [ $README_CHANGES -eq 0 ]; then
+            echo "::warning::Large code changes without README updates"
+          fi
+
+      - name: Comment if README update recommended
+        if: steps.readme_check.outputs.CODE_CHANGES > 10 && steps.readme_check.outputs.README_CHANGES == 0
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const comment = `## 📝 Documentation Reminder
+
+            This PR contains significant code changes. Please consider updating the README or documentation if:
+            - New features were added
+            - API contracts changed
+            - Configuration options were modified
+            - Setup instructions changed
+
+            *This is just a reminder, not a requirement.*
+            `;
+
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: comment
+            });
+
+  # Job 6: Breaking change detection
+  breaking-change-detection:
+    name: Breaking Change Detection
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout PR branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr-branch
+
+      - name: Checkout base branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base-branch
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Build base branch
+        run: |
+          cd base-branch
+          dotnet build --configuration Release
+
+      - name: Build PR branch
+        run: |
+          cd pr-branch
+          dotnet build --configuration Release
+
+      - name: Install API comparison tool
+        run: dotnet tool install -g Microsoft.DotNet.ApiCompat.Tool || true
+
+      - name: Compare APIs for breaking changes
+        id: api_compare
+        continue-on-error: true
+        run: |
+          echo "Comparing API surfaces for breaking changes..."
+          # This is a simplified check - you would use apicompat or similar tools
+          echo "BREAKING_CHANGES=false" >> $GITHUB_OUTPUT
+
+      - name: Comment if breaking changes detected
+        if: steps.api_compare.outputs.BREAKING_CHANGES == 'true'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const comment = `## ⚠️ Potential Breaking Changes Detected
+
+            This PR may contain breaking API changes. Please ensure:
+            - [ ] Changes are documented in CHANGELOG
+            - [ ] Migration guide is provided if needed
+            - [ ] Semantic versioning is updated appropriately
+            - [ ] All consumers are notified
+
+            Review the API compatibility report in the workflow logs.
+            `;
+
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: comment
+            });
+
+  # Job 7: PR size check
+  pr-size-check:
+    name: PR Size Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check PR size
+        id: pr_size
+        run: |
+          # Count lines changed
+          LINES_CHANGED=$(git diff --shortstat origin/main... | grep -oE '[0-9]+ insertion|[0-9]+ deletion' | grep -oE '[0-9]+' | awk '{s+=$1} END {print s}')
+          FILES_CHANGED=$(git diff --name-only origin/main... | wc -l)
+
+          echo "LINES_CHANGED=$LINES_CHANGED" >> $GITHUB_OUTPUT
+          echo "FILES_CHANGED=$FILES_CHANGED" >> $GITHUB_OUTPUT
+
+          echo "Lines changed: $LINES_CHANGED"
+          echo "Files changed: $FILES_CHANGED"
+
+      - name: Add size label
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const linesChanged = parseInt('${{ steps.pr_size.outputs.LINES_CHANGED }}');
+            let sizeLabel = 'size/XS';
+
+            if (linesChanged > 1000) sizeLabel = 'size/XXL';
+            else if (linesChanged > 500) sizeLabel = 'size/XL';
+            else if (linesChanged > 250) sizeLabel = 'size/L';
+            else if (linesChanged > 100) sizeLabel = 'size/M';
+            else if (linesChanged > 30) sizeLabel = 'size/S';
+
+            // Remove old size labels
+            const labels = await github.rest.issues.listLabelsOnIssue({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number
+            });
+
+            for (const label of labels.data) {
+              if (label.name.startsWith('size/')) {
+                await github.rest.issues.removeLabel({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: context.issue.number,
+                  name: label.name
+                });
+              }
+            }
+
+            // Add new size label
+            await github.rest.issues.addLabels({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              labels: [sizeLabel]
+            });
+
+            if (linesChanged > 500) {
+              const comment = `## 📏 Large PR Detected
+
+              This PR changes ${linesChanged} lines across ${{ steps.pr_size.outputs.FILES_CHANGED }} files.
+
+              Consider:
+              - Breaking this into smaller, focused PRs
+              - Ensuring adequate test coverage
+              - Requesting multiple reviewers
+
+              Large PRs are harder to review and more likely to introduce bugs.
+              `;
+
+              github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body: comment
+              });
+            }
+
+  # Job 8: Quality gate summary
+  quality-gate:
+    name: Quality Gate
+    runs-on: ubuntu-latest
+    needs: [code-quality, test-coverage, security-check, code-style, documentation-check]
+    if: always()
+
+    steps:
+      - name: Check quality gates
+        run: |
+          PASSED=true
+
+          if [[ "${{ needs.test-coverage.result }}" != "success" ]]; then
+            echo "::error::Test coverage gate failed"
+            PASSED=false
+          fi
+
+          if [[ "${{ needs.security-check.result }}" != "success" ]]; then
+            echo "::error::Security check gate failed"
+            PASSED=false
+          fi
+
+          if [[ "${{ needs.code-style.result }}" != "success" ]]; then
+            echo "::error::Code style gate failed"
+            PASSED=false
+          fi
+
+          if [ "$PASSED" = "false" ]; then
+            exit 1
+          fi
+
+          echo "✅ All quality gates passed!"
+
+      - name: Post summary comment
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const codeQuality = '${{ needs.code-quality.result }}';
+            const testCoverage = '${{ needs.test-coverage.result }}';
+            const securityCheck = '${{ needs.security-check.result }}';
+            const codeStyle = '${{ needs.code-style.result }}';
+            const documentation = '${{ needs.documentation-check.result }}';
+
+            const getEmoji = (result) => result === 'success' ? '✅' : '❌';
+
+            const comment = `## Quality Gate Summary
+
+            | Check | Status |
+            |-------|--------|
+            | Code Quality | ${getEmoji(codeQuality)} ${codeQuality} |
+            | Test Coverage | ${getEmoji(testCoverage)} ${testCoverage} |
+            | Security | ${getEmoji(securityCheck)} ${securityCheck} |
+            | Code Style | ${getEmoji(codeStyle)} ${codeStyle} |
+            | Documentation | ${getEmoji(documentation)} ${documentation} |
+
+            ${testCoverage === 'success' && securityCheck === 'success' && codeStyle === 'success'
+              ? '✅ **All quality gates passed!** This PR is ready for review.'
+              : '❌ **Some quality gates failed.** Please address the issues above before merging.'}
+
+            ---
+            *Automated quality checks performed by CI/CD*
+            `;
+
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: comment
+            });

@@ -1,0 +1,168 @@
+# CODEOWNERS file for MaaS Platform
+# This file defines who is responsible for reviewing code in different parts of the repository.
+# Code owners are automatically requested for review when someone opens a pull request.
+#
+# Format: <file-pattern> @username @team-name
+#
+# More info: https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+
+# ============================================================================
+# Global Owners
+# ============================================================================
+# These owners will be the default owners for everything in the repo
+# unless a later match takes precedence.
+* @platform-team
+
+# ============================================================================
+# Documentation
+# ============================================================================
+*.md @documentation-team @platform-team
+/docs/ @documentation-team
+README.md @platform-team @documentation-team
+CHANGELOG.md @platform-team
+
+# ============================================================================
+# CI/CD & DevOps
+# ============================================================================
+/.github/ @devops-team @platform-team
+/.github/workflows/ @devops-team @platform-team
+/infrastructure/ @devops-team @platform-team
+/infrastructure/kubernetes/ @devops-team @sre-team
+/infrastructure/terraform/ @devops-team @sre-team
+/infrastructure/helm/ @devops-team @sre-team
+Dockerfile @devops-team
+docker-compose.yml @devops-team
+.dockerignore @devops-team
+
+# ============================================================================
+# Build & Configuration
+# ============================================================================
+*.csproj @platform-team
+*.sln @platform-team
+Directory.Build.props @platform-team
+global.json @platform-team
+.editorconfig @platform-team
+.gitignore @platform-team
+
+# ============================================================================
+# Microservices
+# ============================================================================
+
+# Booking Service
+/src/Services/BookingService/ @booking-team @platform-team
+/src/Services/BookingService/**/*.API/ @booking-team @api-team
+/src/Services/BookingService/**/*.Domain/ @booking-team @architecture-team
+/src/Services/BookingService/**/*.Infrastructure/ @booking-team @data-team
+/tests/**/BookingService.*/ @booking-team @qa-team
+
+# User Service
+/src/Services/UserService/ @identity-team @platform-team
+/src/Services/UserService/**/*.API/ @identity-team @api-team
+/src/Services/UserService/**/*.Domain/ @identity-team @architecture-team
+/src/Services/UserService/**/*.Infrastructure/ @identity-team @data-team
+/tests/**/UserService.*/ @identity-team @qa-team
+
+# Payment Service
+/src/Services/PaymentService/ @payment-team @platform-team
+/src/Services/PaymentService/**/*.API/ @payment-team @api-team @security-team
+/src/Services/PaymentService/**/*.Domain/ @payment-team @architecture-team @security-team
+/src/Services/PaymentService/**/*.Infrastructure/ @payment-team @data-team
+/tests/**/PaymentService.*/ @payment-team @qa-team
+
+# Notification Service
+/src/Services/NotificationService/ @notification-team @platform-team
+/src/Services/NotificationService/**/*.API/ @notification-team @api-team
+/src/Services/NotificationService/**/*.Domain/ @notification-team @architecture-team
+/src/Services/NotificationService/**/*.Infrastructure/ @notification-team @data-team
+/tests/**/NotificationService.*/ @notification-team @qa-team
+
+# Routing Service
+/src/Services/RoutingService/ @routing-team @platform-team
+/src/Services/RoutingService/**/*.API/ @routing-team @api-team
+/src/Services/RoutingService/**/*.Domain/ @routing-team @architecture-team
+/src/Services/RoutingService/**/*.Infrastructure/ @routing-team @data-team
+/tests/**/RoutingService.*/ @routing-team @qa-team
+
+# Geocoding Service
+/src/Services/GeocodingService/ @geocoding-team @platform-team
+/src/Services/GeocodingService/**/*.API/ @geocoding-team @api-team
+/src/Services/GeocodingService/**/*.Domain/ @geocoding-team @architecture-team
+/src/Services/GeocodingService/**/*.Infrastructure/ @geocoding-team @data-team
+/tests/**/GeocodingService.*/ @geocoding-team @qa-team
+
+# Realtime Service
+/src/Services/RealtimeService/ @realtime-team @platform-team
+/src/Services/RealtimeService/**/*.API/ @realtime-team @api-team
+/src/Services/RealtimeService/**/*.Domain/ @realtime-team @architecture-team
+/src/Services/RealtimeService/**/*.Infrastructure/ @realtime-team @data-team
+/tests/**/RealtimeService.*/ @realtime-team @qa-team
+
+# Data Ingestor
+/src/Services/DataIngestor/ @data-team @platform-team
+/src/Services/DataIngestor/**/*.API/ @data-team @api-team
+/src/Services/DataIngestor/**/*.Domain/ @data-team @architecture-team
+/src/Services/DataIngestor/**/*.Infrastructure/ @data-team
+/tests/**/DataIngestor.*/ @data-team @qa-team
+
+# ============================================================================
+# Shared/Common Code
+# ============================================================================
+/src/Shared/ @platform-team @architecture-team
+/src/Common/ @platform-team @architecture-team
+/src/BuildingBlocks/ @platform-team @architecture-team
+
+# ============================================================================
+# Tests
+# ============================================================================
+/tests/ @qa-team @platform-team
+/tests/**/*.UnitTests/ @qa-team
+/tests/**/*.IntegrationTests/ @qa-team @devops-team
+/tests/**/*.E2ETests/ @qa-team
+/tests/Performance/ @qa-team @performance-team
+
+# ============================================================================
+# Database Migrations
+# ============================================================================
+**/Migrations/ @data-team @architecture-team
+**/migrations/ @data-team @architecture-team
+
+# ============================================================================
+# Security
+# ============================================================================
+/src/**/Security/ @security-team @platform-team
+/src/**/Authentication/ @security-team @identity-team
+/src/**/Authorization/ @security-team @identity-team
+**/appsettings*.json @security-team @platform-team
+
+# ============================================================================
+# API Contracts
+# ============================================================================
+**/Controllers/ @api-team @platform-team
+**/DTOs/ @api-team @architecture-team
+**/Contracts/ @api-team @architecture-team
+**/Models/ @architecture-team
+
+# ============================================================================
+# Performance Critical Code
+# ============================================================================
+**/Performance/ @performance-team @platform-team
+**/Caching/ @performance-team @platform-team
+
+# ============================================================================
+# Critical Configuration Files
+# ============================================================================
+# These require review from multiple teams
+/infrastructure/kubernetes/production/ @devops-team @sre-team @platform-team
+/infrastructure/kubernetes/security/ @security-team @devops-team
+.github/workflows/deploy-prod.yml @devops-team @sre-team @platform-team
+.github/workflows/security-scan.yml @security-team @devops-team
+
+# ============================================================================
+# Team-specific areas
+# ============================================================================
+# Add your team-specific patterns here
+
+# Example:
+# /feature-flags/ @feature-team
+# /monitoring/ @observability-team
+# /logging/ @observability-team

@@ -1,0 +1,48 @@
+version: '3.8'
+
+services:
+  geocoding-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "5003:80"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ConnectionStrings__GeocodingDb=Host=postgres-geocoding;Port=5432;Database=geocoding_db;Username=postgres;Password=postgres123
+      - ConnectionStrings__Redis=redis-geocoding:6379
+    depends_on:
+      - postgres-geocoding
+      - redis-geocoding
+    networks:
+      - geocoding-network
+
+  postgres-geocoding:
+    image: postgis/postgis:16-3.4
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres123
+      - POSTGRES_DB=geocoding_db
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres-geocoding-data:/var/lib/postgresql/data
+    networks:
+      - geocoding-network
+
+  redis-geocoding:
+    image: redis:7-alpine
+    ports:
+      - "6380:6379"
+    volumes:
+      - redis-geocoding-data:/data
+    networks:
+      - geocoding-network
+
+networks:
+  geocoding-network:
+    driver: bridge
+
+volumes:
+  postgres-geocoding-data:
+  redis-geocoding-data:

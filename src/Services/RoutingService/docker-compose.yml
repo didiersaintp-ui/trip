@@ -1,0 +1,84 @@
+version: '3.8'
+
+services:
+  routing-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: routing-service
+    ports:
+      - "5004:8080"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ConnectionStrings__RoutingDb=Host=postgres;Database=routing_db;Username=postgres;Password=postgres
+      - ConnectionStrings__Redis=redis:6379
+      - OpenTripPlanner__BaseUrl=http://opentripplanner:8080
+      - OSRM__BaseUrl=http://osrm:5000
+      - Seq__ServerUrl=http://seq:5341
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - trip-network
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: routing-postgres
+    environment:
+      POSTGRES_DB: routing_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5434:5432"
+    volumes:
+      - routing-postgres-data:/var/lib/postgresql/data
+    networks:
+      - trip-network
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: routing-redis
+    ports:
+      - "6380:6379"
+    volumes:
+      - routing-redis-data:/data
+    networks:
+      - trip-network
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+
+  # OpenTripPlanner (routing engine for public transport)
+  # Note: Requires GTFS data to be mounted
+  # opentripplanner:
+  #   image: opentripplanner/opentripplanner:latest
+  #   container_name: opentripplanner
+  #   ports:
+  #     - "8080:8080"
+  #   volumes:
+  #     - ./otp-data:/var/opentripplanner
+  #   networks:
+  #     - trip-network
+  #   restart: unless-stopped
+
+  # OSRM (routing engine for car/bike/walk)
+  # Note: Requires OSM map data to be pre-processed
+  # osrm:
+  #   image: osrm/osrm-backend:latest
+  #   container_name: osrm
+  #   ports:
+  #     - "5000:5000"
+  #   volumes:
+  #     - ./osrm-data:/data
+  #   networks:
+  #     - trip-network
+  #   restart: unless-stopped
+
+networks:
+  trip-network:
+    driver: bridge
+
+volumes:
+  routing-postgres-data:
+  routing-redis-data:

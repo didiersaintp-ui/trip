@@ -1,0 +1,15 @@
+apiVersion: v2
+name: user-service
+description: MaaS Platform - User Service (Authentication, Authorization, Profiles)
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+keywords:
+  - maas
+  - mobility
+  - authentication
+  - users
+home: https://github.com/your-org/maas-platform
+maintainers:
+  - name: MaaS Platform Team
+    email: team@maas-platform.com

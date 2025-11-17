@@ -1,0 +1,51 @@
+{
+  "name": "MaaS",
+  "displayName": "MaaS - Mobility",
+  "expo": {
+    "name": "MaaS",
+    "slug": "maas-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./src/assets/images/icon.png",
+    "userInterfaceStyle": "automatic",
+    "splash": {
+      "image": "./src/assets/images/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0066FF"
+    },
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.maas.mobile",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "We need your location to show nearby transport options and plan your routes.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "We need your location to provide real-time navigation and updates.",
+        "NSCameraUsageDescription": "We need camera access to scan QR codes for tickets.",
+        "NSPhotoLibraryUsageDescription": "We need photo library access to save your tickets."
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./src/assets/images/adaptive-icon.png",
+        "backgroundColor": "#0066FF"
+      },
+      "package": "com.maas.mobile",
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "CAMERA",
+        "READ_EXTERNAL_STORAGE",
+        "WRITE_EXTERNAL_STORAGE"
+      ]
+    },
+    "web": {
+      "favicon": "./src/assets/images/favicon.png"
+    },
+    "plugins": [
+      "@react-native-firebase/app",
+      "@react-native-firebase/messaging"
+    ]
+  }
+}

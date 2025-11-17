@@ -1,0 +1,131 @@
+# Development Environment Overrides
+
+global:
+  environment: development
+  domain: dev.maas-platform.local
+
+  tls:
+    enabled: false
+
+postgresql:
+  primary:
+    resources:
+      requests:
+        cpu: 500m
+        memory: 512Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+  readReplicas:
+    replicaCount: 1
+
+redis:
+  replica:
+    replicaCount: 1
+  master:
+    resources:
+      requests:
+        cpu: 250m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+
+rabbitmq:
+  replicaCount: 1
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+monitoring:
+  prometheus:
+    enabled: true
+    prometheus:
+      prometheusSpec:
+        replicas: 1
+        retention: 7d
+        storageSpec:
+          volumeClaimTemplate:
+            spec:
+              resources:
+                requests:
+                  storage: 20Gi
+
+  loki:
+    enabled: false  # Disable in dev to save resources
+
+  jaeger:
+    enabled: true
+    collector:
+      replicaCount: 1
+    query:
+      replicaCount: 1
+
+services:
+  userService:
+    replicaCount: 1
+    autoscaling:
+      enabled: false
+
+  fleetService:
+    replicaCount: 1
+    autoscaling:
+      enabled: false
+
+  routingService:
+    replicaCount: 1
+    autoscaling:
+      enabled: false
+
+  bookingService:
+    replicaCount: 1
+    autoscaling:
+      enabled: false
+
+  paymentService:
+    replicaCount: 1
+    autoscaling:
+      enabled: false
+
+  notificationService:
+    replicaCount: 1
+    autoscaling:
+      enabled: false
+
+  analyticsService:
+    replicaCount: 1
+    autoscaling:
+      enabled: false
+
+  integrationService:
+    replicaCount: 1
+    autoscaling:
+      enabled: false
+
+routingEngines:
+  otp:
+    replicaCount: 1
+    resources:
+      requests:
+        cpu: 1000m
+        memory: 2Gi
+      limits:
+        cpu: 2000m
+        memory: 4Gi
+
+  osrm:
+    replicaCount: 1
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1Gi
+      limits:
+        cpu: 1000m
+        memory: 2Gi
+
+backup:
+  enabled: false

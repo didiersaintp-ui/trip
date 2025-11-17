@@ -1,0 +1,90 @@
+# RabbitMQ - Bitnami Chart
+# helm repo add bitnami https://charts.bitnami.com/bitnami
+# helm install rabbitmq bitnami/rabbitmq -f values.yaml
+
+auth:
+  username: maas_admin
+  password: ""  # Set via --set or sealed secrets
+  erlangCookie: ""  # Set via --set or sealed secrets
+
+replicaCount: 3
+
+clustering:
+  enabled: true
+  addressType: hostname
+  rebalance: true
+
+persistence:
+  enabled: true
+  size: 20Gi
+  storageClass: "fast-ssd"
+
+resources:
+  limits:
+    cpu: 2000m
+    memory: 2Gi
+  requests:
+    cpu: 1000m
+    memory: 1Gi
+
+nodeSelector:
+  workload-type: messaging
+
+podAntiAffinity:
+  preset: hard
+
+pdb:
+  create: true
+  minAvailable: 2
+
+service:
+  type: ClusterIP
+  ports:
+    amqp: 5672
+    amqpTls: 5671
+    dist: 25672
+    manager: 15672
+    epmd: 4369
+    metrics: 9419
+
+loadDefinition:
+  enabled: true
+  existingSecret: ""
+
+extraConfiguration: |-
+  # Memory
+  vm_memory_high_watermark.relative = 0.6
+  vm_memory_high_watermark_paging_ratio = 0.75
+
+  # Disk
+  disk_free_limit.absolute = 2GB
+
+  # Clustering
+  cluster_partition_handling = autoheal
+  queue_master_locator = min-masters
+
+  # Performance
+  channel_max = 2048
+  heartbeat = 60
+
+  # Management
+  management.load_definitions = /app/load_definition.json
+
+metrics:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+    interval: 30s
+
+plugins: "rabbitmq_management rabbitmq_peer_discovery_k8s rabbitmq_prometheus rabbitmq_shovel rabbitmq_federation"
+
+extraPlugins: "rabbitmq_delayed_message_exchange rabbitmq_consistent_hash_exchange"
+
+communityPlugins: "https://github.com/rabbitmq/rabbitmq-delayed-message-exchange/releases/download/3.12.0/rabbitmq_delayed_message_exchange-3.12.0.ez"
+
+memoryHighWatermark:
+  enabled: true
+  type: relative
+  value: 0.6
+
+ulimitNofiles: "65536"

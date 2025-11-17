@@ -1,0 +1,15 @@
+apiVersion: v2
+name: opentripplanner
+description: OpenTripPlanner - Multimodal trip planning
+type: application
+version: 1.0.0
+appVersion: "2.5.0"
+keywords:
+  - routing
+  - transit
+  - gtfs
+  - multimodal
+home: https://www.opentripplanner.org/
+maintainers:
+  - name: MaaS Platform Team
+    email: team@maas-platform.com

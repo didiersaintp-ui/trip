@@ -1,0 +1,155 @@
+replicaCount: 3
+
+image:
+  repository: maas-platform/integration-service
+  pullPolicy: IfNotPresent
+  tag: "1.0.0"
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  annotations: {}
+  name: ""
+
+podAnnotations:
+  prometheus.io/scrape: "true"
+  prometheus.io/port: "80"
+  prometheus.io/path: "/metrics"
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  fsGroup: 1000
+
+securityContext:
+  capabilities:
+    drop:
+    - ALL
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 80
+  annotations: {}
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/rate-limit: "100"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+  hosts:
+    - host: api.maas-platform.com
+      paths:
+        - path: /api/v1/integration
+          pathType: Prefix
+  tls:
+    - secretName: maas-platform-tls
+      hosts:
+        - api.maas-platform.com
+
+resources:
+  limits:
+    cpu: 1000m
+    memory: 512Mi
+  requests:
+    cpu: 250m
+    memory: 256Mi
+
+autoscaling:
+  enabled: true
+  minReplicas: 3
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: 80
+
+livenessProbe:
+  httpGet:
+    path: /health/live
+    port: 80
+  initialDelaySeconds: 30
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /health/ready
+    port: 80
+  initialDelaySeconds: 20
+  periodSeconds: 5
+  timeoutSeconds: 3
+  failureThreshold: 3
+
+nodeSelector: {}
+
+tolerations: []
+
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - integration-service
+          topologyKey: kubernetes.io/hostname
+
+env:
+  ASPNETCORE_ENVIRONMENT: Production
+  ASPNETCORE_URLS: http://+:80
+
+config:
+  database:
+    host: postgres-postgresql
+    port: 5432
+    name: maas_integration
+    username: maas_admin
+  redis:
+    host: redis-master
+    port: 6379
+  rabbitmq:
+    host: rabbitmq
+    port: 5672
+    username: maas_admin
+    virtualHost: maas
+  jwt:
+    issuer: maas-platform
+    audience: maas-api
+    expirationMinutes: 60
+  jaeger:
+    agentHost: jaeger-agent
+    agentPort: 6831
+
+secrets:
+  database:
+    password: ""  # Set via --set or values override
+  redis:
+    password: ""
+  rabbitmq:
+    password: ""
+  jwt:
+    secret: ""  # Must be at least 32 characters
+
+monitoring:
+  serviceMonitor:
+    enabled: true
+    interval: 30s
+    scrapeTimeout: 10s
+
+rollingUpdate:
+  maxSurge: 1
+  maxUnavailable: 0
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 2

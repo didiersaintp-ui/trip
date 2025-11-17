@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RealtimeService SignalR Client Example</title>
+    <script src="https://cdn.jsdelivr.net/npm/@microsoft/signalr@8.0.0/dist/browser/signalr.min.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        h1 {
+            color: #333;
+            margin-top: 0;
+        }
+        .controls {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+        button {
+            padding: 10px 20px;
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .status {
+            padding: 10px;
+            border-radius: 4px;
+            margin-bottom: 10px;
+            font-weight: bold;
+        }
+        .status.connected {
+            background: #d4edda;
+            color: #155724;
+        }
+        .status.disconnected {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        .status.connecting {
+            background: #fff3cd;
+            color: #856404;
+        }
+        input {
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+        .data-container {
+            max-height: 600px;
+            overflow-y: auto;
+            background: #f9f9f9;
+            padding: 15px;
+            border-radius: 4px;
+        }
+        .data-item {
+            background: white;
+            padding: 10px;
+            margin-bottom: 10px;
+            border-left: 3px solid #007bff;
+            border-radius: 4px;
+        }
+        .data-item.vehicle {
+            border-left-color: #28a745;
+        }
+        .data-item.alert {
+            border-left-color: #dc3545;
+        }
+        .timestamp {
+            color: #666;
+            font-size: 12px;
+        }
+        pre {
+            background: #f4f4f4;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🚇 RealtimeService SignalR Client</h1>
+
+        <div id="status" class="status disconnected">Disconnected</div>
+
+        <div class="controls">
+            <input type="text" id="serverUrl" value="http://localhost:5050/hubs/realtime" placeholder="SignalR Hub URL" style="width: 300px;">
+            <button id="connectBtn" onclick="connect()">Connect</button>
+            <button id="disconnectBtn" onclick="disconnect()" disabled>Disconnect</button>
+        </div>
+
+        <div class="controls">
+            <input type="text" id="routeId" placeholder="Route ID (e.g., 123)" style="width: 150px;">
+            <button onclick="subscribeToRoute()" disabled class="sub-btn">Subscribe to Route</button>
+            <button onclick="unsubscribeFromRoute()" disabled class="sub-btn">Unsubscribe from Route</button>
+        </div>
+
+        <div class="controls">
+            <input type="text" id="vehicleId" placeholder="Vehicle ID" style="width: 150px;">
+            <button onclick="subscribeToVehicle()" disabled class="sub-btn">Subscribe to Vehicle</button>
+            <button onclick="unsubscribeFromVehicle()" disabled class="sub-btn">Unsubscribe from Vehicle</button>
+        </div>
+
+        <div class="controls">
+            <button onclick="subscribeToAll()" disabled class="sub-btn">Subscribe to All Updates</button>
+            <button onclick="unsubscribeFromAll()" disabled class="sub-btn">Unsubscribe from All</button>
+            <button onclick="clearData()">Clear Data</button>
+        </div>
+    </div>
+
+    <div class="container">
+        <h2>📡 Real-time Updates</h2>
+        <div id="dataContainer" class="data-container">
+            <p style="color: #999;">No data received yet. Connect and subscribe to start receiving updates.</p>
+        </div>
+    </div>
+
+    <script>
+        let connection = null;
+
+        async function connect() {
+            const serverUrl = document.getElementById('serverUrl').value;
+
+            connection = new signalR.HubConnectionBuilder()
+                .withUrl(serverUrl)
+                .withAutomaticReconnect()
+                .configureLogging(signalR.LogLevel.Information)
+                .build();
+
+            // Event handlers
+            connection.on("InitialData", (data) => {
+                console.log("Initial data received:", data);
+                appendData("Initial Data", data, "initial");
+            });
+
+            connection.on("TripUpdate", (tripUpdate) => {
+                console.log("Trip update received:", tripUpdate);
+                appendData("Trip Update", tripUpdate, "trip");
+            });
+
+            connection.on("VehiclePositionUpdate", (vehiclePosition) => {
+                console.log("Vehicle position update:", vehiclePosition);
+                appendData("Vehicle Position", vehiclePosition, "vehicle");
+            });
+
+            connection.on("AlertUpdate", (alert) => {
+                console.log("Alert received:", alert);
+                appendData("Alert", alert, "alert");
+            });
+
+            connection.on("VehiclePositionsInArea", (positions) => {
+                console.log("Vehicle positions in area:", positions);
+                appendData("Vehicles in Area", positions, "vehicle");
+            });
+
+            // Connection state handlers
+            connection.onreconnecting((error) => {
+                updateStatus("connecting", "Reconnecting...");
+            });
+
+            connection.onreconnected((connectionId) => {
+                updateStatus("connected", "Reconnected");
+            });
+
+            connection.onclose((error) => {
+                updateStatus("disconnected", "Disconnected");
+                updateButtons(false);
+            });
+
+            // Connect
+            try {
+                updateStatus("connecting", "Connecting...");
+                await connection.start();
+                updateStatus("connected", "Connected");
+                updateButtons(true);
+                console.log("SignalR Connected");
+            } catch (err) {
+                console.error("Connection error:", err);
+                updateStatus("disconnected", "Connection failed: " + err.message);
+            }
+        }
+
+        async function disconnect() {
+            if (connection) {
+                await connection.stop();
+                connection = null;
+                updateStatus("disconnected", "Disconnected");
+                updateButtons(false);
+            }
+        }
+
+        async function subscribeToRoute() {
+            const routeId = document.getElementById('routeId').value;
+            if (!routeId) {
+                alert("Please enter a Route ID");
+                return;
+            }
+            try {
+                await connection.invoke("SubscribeToRoute", routeId);
+                console.log(`Subscribed to route: ${routeId}`);
+                appendData("System", `Subscribed to route: ${routeId}`, "system");
+            } catch (err) {
+                console.error("Subscribe error:", err);
+            }
+        }
+
+        async function unsubscribeFromRoute() {
+            const routeId = document.getElementById('routeId').value;
+            if (!routeId) {
+                alert("Please enter a Route ID");
+                return;
+            }
+            try {
+                await connection.invoke("UnsubscribeFromRoute", routeId);
+                console.log(`Unsubscribed from route: ${routeId}`);
+                appendData("System", `Unsubscribed from route: ${routeId}`, "system");
+            } catch (err) {
+                console.error("Unsubscribe error:", err);
+            }
+        }
+
+        async function subscribeToVehicle() {
+            const vehicleId = document.getElementById('vehicleId').value;
+            if (!vehicleId) {
+                alert("Please enter a Vehicle ID");
+                return;
+            }
+            try {
+                await connection.invoke("SubscribeToVehicle", vehicleId);
+                console.log(`Subscribed to vehicle: ${vehicleId}`);
+                appendData("System", `Subscribed to vehicle: ${vehicleId}`, "system");
+            } catch (err) {
+                console.error("Subscribe error:", err);
+            }
+        }
+
+        async function unsubscribeFromVehicle() {
+            const vehicleId = document.getElementById('vehicleId').value;
+            if (!vehicleId) {
+                alert("Please enter a Vehicle ID");
+                return;
+            }
+            try {
+                await connection.invoke("UnsubscribeFromVehicle", vehicleId);
+                console.log(`Unsubscribed from vehicle: ${vehicleId}`);
+                appendData("System", `Unsubscribed from vehicle: ${vehicleId}`, "system");
+            } catch (err) {
+                console.error("Unsubscribe error:", err);
+            }
+        }
+
+        async function subscribeToAll() {
+            try {
+                await connection.invoke("SubscribeToAll");
+                console.log("Subscribed to all updates");
+                appendData("System", "Subscribed to all updates", "system");
+            } catch (err) {
+                console.error("Subscribe error:", err);
+            }
+        }
+
+        async function unsubscribeFromAll() {
+            try {
+                await connection.invoke("UnsubscribeFromAll");
+                console.log("Unsubscribed from all updates");
+                appendData("System", "Unsubscribed from all updates", "system");
+            } catch (err) {
+                console.error("Unsubscribe error:", err);
+            }
+        }
+
+        function updateStatus(state, message) {
+            const statusEl = document.getElementById('status');
+            statusEl.className = 'status ' + state;
+            statusEl.textContent = message;
+        }
+
+        function updateButtons(connected) {
+            document.getElementById('connectBtn').disabled = connected;
+            document.getElementById('disconnectBtn').disabled = !connected;
+            document.querySelectorAll('.sub-btn').forEach(btn => {
+                btn.disabled = !connected;
+            });
+        }
+
+        function appendData(title, data, type) {
+            const container = document.getElementById('dataContainer');
+
+            // Clear "no data" message
+            if (container.children.length === 1 && container.children[0].tagName === 'P') {
+                container.innerHTML = '';
+            }
+
+            const item = document.createElement('div');
+            item.className = 'data-item ' + type;
+
+            const timestamp = new Date().toLocaleTimeString();
+            item.innerHTML = `
+                <strong>${title}</strong>
+                <span class="timestamp">${timestamp}</span>
+                <pre>${JSON.stringify(data, null, 2)}</pre>
+            `;
+
+            container.insertBefore(item, container.firstChild);
+
+            // Keep only last 20 items
+            while (container.children.length > 20) {
+                container.removeChild(container.lastChild);
+            }
+        }
+
+        function clearData() {
+            const container = document.getElementById('dataContainer');
+            container.innerHTML = '<p style="color: #999;">Data cleared.</p>';
+        }
+    </script>
+</body>
+</html>

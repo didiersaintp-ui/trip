@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "user-service.fullname" . }}
+  labels:
+    {{- include "user-service.labels" . | nindent 4 }}
+data:
+  ConnectionStrings__DefaultConnection: "Host={{ .Values.config.database.host }};Port={{ .Values.config.database.port }};Database={{ .Values.config.database.name }};Username={{ .Values.config.database.username }}"
+  ConnectionStrings__Redis: "{{ .Values.config.redis.host }}:{{ .Values.config.redis.port }}"
+  MessageBroker__Host: {{ .Values.config.rabbitmq.host | quote }}
+  MessageBroker__Port: {{ .Values.config.rabbitmq.port | quote }}
+  MessageBroker__Username: {{ .Values.config.rabbitmq.username | quote }}
+  MessageBroker__VirtualHost: {{ .Values.config.rabbitmq.virtualHost | quote }}
+  Jwt__Issuer: {{ .Values.config.jwt.issuer | quote }}
+  Jwt__Audience: {{ .Values.config.jwt.audience | quote }}
+  Jwt__ExpirationMinutes: {{ .Values.config.jwt.expirationMinutes | quote }}
+  Jaeger__AgentHost: {{ .Values.config.jaeger.agentHost | quote }}
+  Jaeger__AgentPort: {{ .Values.config.jaeger.agentPort | quote }}
+  Jaeger__ServiceName: "user-service"

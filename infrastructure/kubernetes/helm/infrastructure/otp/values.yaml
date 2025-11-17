@@ -1,0 +1,68 @@
+replicaCount: 2
+
+image:
+  repository: opentripplanner/opentripplanner
+  pullPolicy: IfNotPresent
+  tag: "2.5.0"
+
+service:
+  type: ClusterIP
+  port: 8080
+  targetPort: 8080
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+  hosts:
+    - host: otp.maas-platform.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: otp-tls
+      hosts:
+        - otp.maas-platform.com
+
+resources:
+  limits:
+    cpu: 4000m
+    memory: 8Gi
+  requests:
+    cpu: 2000m
+    memory: 4Gi
+
+persistence:
+  enabled: true
+  storageClass: "standard"
+  size: 50Gi
+  mountPath: /var/opentripplanner
+
+livenessProbe:
+  httpGet:
+    path: /otp/actuator/health
+    port: 8080
+  initialDelaySeconds: 120
+  periodSeconds: 30
+  timeoutSeconds: 10
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /otp/actuator/health
+    port: 8080
+  initialDelaySeconds: 100
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+
+nodeSelector:
+  workload-type: routing
+
+podAntiAffinity:
+  enabled: true
+
+env:
+  JAVA_OPTS: "-Xmx6G -Xms4G"
+  OTP_GRAPH_DIR: "/var/opentripplanner/graphs"

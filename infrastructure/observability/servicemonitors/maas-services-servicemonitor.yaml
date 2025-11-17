@@ -1,0 +1,215 @@
+---
+# ServiceMonitor for BookingService
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: bookingservice
+  namespace: maas-services
+  labels:
+    app: bookingservice
+    release: prometheus
+spec:
+  selector:
+    matchLabels:
+      app: bookingservice
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+      scrapeTimeout: 10s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_name]
+          targetLabel: pod
+        - sourceLabels: [__meta_kubernetes_namespace]
+          targetLabel: namespace
+        - replacement: bookingservice
+          targetLabel: service
+
+---
+# ServiceMonitor for UserService
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: userservice
+  namespace: maas-services
+  labels:
+    app: userservice
+    release: prometheus
+spec:
+  selector:
+    matchLabels:
+      app: userservice
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+      scrapeTimeout: 10s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_name]
+          targetLabel: pod
+        - sourceLabels: [__meta_kubernetes_namespace]
+          targetLabel: namespace
+        - replacement: userservice
+          targetLabel: service
+
+---
+# ServiceMonitor for PaymentService
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: paymentservice
+  namespace: maas-services
+  labels:
+    app: paymentservice
+    release: prometheus
+spec:
+  selector:
+    matchLabels:
+      app: paymentservice
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+      scrapeTimeout: 10s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_name]
+          targetLabel: pod
+        - sourceLabels: [__meta_kubernetes_namespace]
+          targetLabel: namespace
+        - replacement: paymentservice
+          targetLabel: service
+
+---
+# ServiceMonitor for NotificationService
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: notificationservice
+  namespace: maas-services
+  labels:
+    app: notificationservice
+    release: prometheus
+spec:
+  selector:
+    matchLabels:
+      app: notificationservice
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+      scrapeTimeout: 10s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_name]
+          targetLabel: pod
+        - sourceLabels: [__meta_kubernetes_namespace]
+          targetLabel: namespace
+        - replacement: notificationservice
+          targetLabel: service
+
+---
+# ServiceMonitor for RoutingService
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: routingservice
+  namespace: maas-services
+  labels:
+    app: routingservice
+    release: prometheus
+spec:
+  selector:
+    matchLabels:
+      app: routingservice
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+      scrapeTimeout: 10s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_name]
+          targetLabel: pod
+        - sourceLabels: [__meta_kubernetes_namespace]
+          targetLabel: namespace
+        - replacement: routingservice
+          targetLabel: service
+
+---
+# ServiceMonitor for GeocodingService
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: geocodingservice
+  namespace: maas-services
+  labels:
+    app: geocodingservice
+    release: prometheus
+spec:
+  selector:
+    matchLabels:
+      app: geocodingservice
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+      scrapeTimeout: 10s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_name]
+          targetLabel: pod
+        - sourceLabels: [__meta_kubernetes_namespace]
+          targetLabel: namespace
+        - replacement: geocodingservice
+          targetLabel: service
+
+---
+# ServiceMonitor for RealtimeService
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: realtimeservice
+  namespace: maas-services
+  labels:
+    app: realtimeservice
+    release: prometheus
+spec:
+  selector:
+    matchLabels:
+      app: realtimeservice
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+      scrapeTimeout: 10s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_name]
+          targetLabel: pod
+        - sourceLabels: [__meta_kubernetes_namespace]
+          targetLabel: namespace
+        - replacement: realtimeservice
+          targetLabel: service
+
+---
+# ServiceMonitor for DataIngestor
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: dataingestor
+  namespace: maas-services
+  labels:
+    app: dataingestor
+    release: prometheus
+spec:
+  selector:
+    matchLabels:
+      app: dataingestor
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+      scrapeTimeout: 10s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_name]
+          targetLabel: pod
+        - sourceLabels: [__meta_kubernetes_namespace]
+          targetLabel: namespace
+        - replacement: dataingestor
+          targetLabel: service

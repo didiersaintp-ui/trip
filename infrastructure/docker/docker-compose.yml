@@ -1,0 +1,772 @@
+version: '3.9'
+
+###############################################################################
+# MaaS Platform - Docker Compose
+# Complete orchestration for local development and testing
+###############################################################################
+
+networks:
+  frontend:
+    driver: bridge
+  backend:
+    driver: bridge
+  database:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
+  rabbitmq_data:
+  prometheus_data:
+  grafana_data:
+  loki_data:
+  nominatim_data:
+  otp_data:
+  osrm_data:
+
+services:
+  ###############################################################################
+  # DATABASES & CACHING
+  ###############################################################################
+
+  postgres:
+    image: postgis/postgis:16-3.4
+    container_name: maas-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: maas_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-maas_secure_password_2024}
+      POSTGRES_DB: maas_master
+      POSTGRES_MULTIPLE_DATABASES: maas_users,maas_fleet,maas_routing,maas_booking,maas_payment,maas_notification,maas_analytics,maas_integration
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh:ro
+    ports:
+      - "5432:5432"
+    networks:
+      - database
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U maas_admin -d maas_master"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 2G
+        reservations:
+          cpus: '1'
+          memory: 1G
+
+  redis:
+    image: redis:7-alpine
+    container_name: maas-redis
+    restart: unless-stopped
+    command: >
+      redis-server
+      --appendonly yes
+      --maxmemory 512mb
+      --maxmemory-policy allkeys-lru
+      --requirepass ${REDIS_PASSWORD:-redis_secure_password_2024}
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 768M
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+
+  ###############################################################################
+  # MESSAGE BROKER
+  ###############################################################################
+
+  rabbitmq:
+    image: rabbitmq:3.12-management-alpine
+    container_name: maas-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: maas_admin
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-rabbitmq_secure_password_2024}
+      RABBITMQ_DEFAULT_VHOST: maas
+      RABBITMQ_VM_MEMORY_HIGH_WATERMARK: 512MB
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+      - ./config/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
+    ports:
+      - "5672:5672"   # AMQP
+      - "15672:15672" # Management UI
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 768M
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+
+  ###############################################################################
+  # ROUTING ENGINES
+  ###############################################################################
+
+  opentripplanner:
+    image: opentripplanner/opentripplanner:2.5.0
+    container_name: maas-otp
+    restart: unless-stopped
+    environment:
+      JAVA_OPTS: -Xmx4G -Xms2G
+    volumes:
+      - otp_data:/var/opentripplanner
+    ports:
+      - "8080:8080"
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/otp/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 4G
+        reservations:
+          cpus: '1'
+          memory: 2G
+
+  osrm-backend:
+    image: osrm/osrm-backend:v5.27.1
+    container_name: maas-osrm
+    restart: unless-stopped
+    volumes:
+      - osrm_data:/data
+    ports:
+      - "5000:5000"
+    command: osrm-routed --algorithm mld /data/europe-latest.osrm --max-table-size 10000
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 3G
+        reservations:
+          cpus: '1'
+          memory: 2G
+
+  nominatim:
+    image: mediagis/nominatim:4.4
+    container_name: maas-nominatim
+    restart: unless-stopped
+    environment:
+      PBF_URL: https://download.geofabrik.de/europe-latest.osm.pbf
+      REPLICATION_URL: https://download.geofabrik.de/europe-updates/
+      IMPORT_WIKIPEDIA: "false"
+      NOMINATIM_PASSWORD: ${NOMINATIM_PASSWORD:-nominatim_secure_password_2024}
+    volumes:
+      - nominatim_data:/var/lib/postgresql/14/main
+    ports:
+      - "8081:8080"
+    networks:
+      - backend
+    shm_size: 1gb
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/search?q=Paris&format=json"]
+      interval: 60s
+      timeout: 30s
+      retries: 3
+      start_period: 300s
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 4G
+        reservations:
+          cpus: '1'
+          memory: 2G
+
+  ###############################################################################
+  # MICROSERVICES - .NET 8.0
+  ###############################################################################
+
+  user-service:
+    build:
+      context: ../../src/Services/UserService
+      dockerfile: Dockerfile
+    container_name: maas-user-service
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:80
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=maas_users;Username=maas_admin;Password=${POSTGRES_PASSWORD:-maas_secure_password_2024}
+      ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD:-redis_secure_password_2024}
+      MessageBroker__Host: rabbitmq
+      MessageBroker__Username: maas_admin
+      MessageBroker__Password: ${RABBITMQ_PASSWORD:-rabbitmq_secure_password_2024}
+      MessageBroker__VirtualHost: maas
+      Jwt__Secret: ${JWT_SECRET:-your-256-bit-secret-key-minimum-32-characters-long}
+      Jwt__Issuer: maas-platform
+      Jwt__Audience: maas-api
+      Jwt__ExpirationMinutes: 60
+      Jaeger__AgentHost: jaeger
+      Jaeger__AgentPort: 6831
+    ports:
+      - "5001:80"
+    networks:
+      - frontend
+      - backend
+      - database
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+
+  fleet-service:
+    build:
+      context: ../../src/Services/FleetService
+      dockerfile: Dockerfile
+    container_name: maas-fleet-service
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:80
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=maas_fleet;Username=maas_admin;Password=${POSTGRES_PASSWORD:-maas_secure_password_2024}
+      ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD:-redis_secure_password_2024}
+      MessageBroker__Host: rabbitmq
+      MessageBroker__Username: maas_admin
+      MessageBroker__Password: ${RABBITMQ_PASSWORD:-rabbitmq_secure_password_2024}
+      MessageBroker__VirtualHost: maas
+      Jaeger__AgentHost: jaeger
+      Jaeger__AgentPort: 6831
+    ports:
+      - "5002:80"
+    networks:
+      - frontend
+      - backend
+      - database
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+
+  routing-service:
+    build:
+      context: ../../src/Services/RoutingService
+      dockerfile: Dockerfile
+    container_name: maas-routing-service
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:80
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=maas_routing;Username=maas_admin;Password=${POSTGRES_PASSWORD:-maas_secure_password_2024}
+      ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD:-redis_secure_password_2024}
+      MessageBroker__Host: rabbitmq
+      MessageBroker__Username: maas_admin
+      MessageBroker__Password: ${RABBITMQ_PASSWORD:-rabbitmq_secure_password_2024}
+      MessageBroker__VirtualHost: maas
+      RoutingEngines__OpenTripPlanner__BaseUrl: http://opentripplanner:8080
+      RoutingEngines__OSRM__BaseUrl: http://osrm-backend:5000
+      Geocoding__Nominatim__BaseUrl: http://nominatim:8080
+      Jaeger__AgentHost: jaeger
+      Jaeger__AgentPort: 6831
+    ports:
+      - "5003:80"
+    networks:
+      - frontend
+      - backend
+      - database
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      opentripplanner:
+        condition: service_healthy
+      osrm-backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 768M
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+
+  booking-service:
+    build:
+      context: ../../src/Services/BookingService
+      dockerfile: Dockerfile
+    container_name: maas-booking-service
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:80
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=maas_booking;Username=maas_admin;Password=${POSTGRES_PASSWORD:-maas_secure_password_2024}
+      ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD:-redis_secure_password_2024}
+      MessageBroker__Host: rabbitmq
+      MessageBroker__Username: maas_admin
+      MessageBroker__Password: ${RABBITMQ_PASSWORD:-rabbitmq_secure_password_2024}
+      MessageBroker__VirtualHost: maas
+      Jaeger__AgentHost: jaeger
+      Jaeger__AgentPort: 6831
+    ports:
+      - "5004:80"
+    networks:
+      - frontend
+      - backend
+      - database
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+
+  payment-service:
+    build:
+      context: ../../src/Services/PaymentService
+      dockerfile: Dockerfile
+    container_name: maas-payment-service
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:80
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=maas_payment;Username=maas_admin;Password=${POSTGRES_PASSWORD:-maas_secure_password_2024}
+      ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD:-redis_secure_password_2024}
+      MessageBroker__Host: rabbitmq
+      MessageBroker__Username: maas_admin
+      MessageBroker__Password: ${RABBITMQ_PASSWORD:-rabbitmq_secure_password_2024}
+      MessageBroker__VirtualHost: maas
+      Stripe__SecretKey: ${STRIPE_SECRET_KEY:-sk_test_your_stripe_key}
+      Stripe__PublishableKey: ${STRIPE_PUBLISHABLE_KEY:-pk_test_your_stripe_key}
+      Stripe__WebhookSecret: ${STRIPE_WEBHOOK_SECRET:-whsec_your_webhook_secret}
+      Jaeger__AgentHost: jaeger
+      Jaeger__AgentPort: 6831
+    ports:
+      - "5005:80"
+    networks:
+      - frontend
+      - backend
+      - database
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+
+  notification-service:
+    build:
+      context: ../../src/Services/NotificationService
+      dockerfile: Dockerfile
+    container_name: maas-notification-service
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:80
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=maas_notification;Username=maas_admin;Password=${POSTGRES_PASSWORD:-maas_secure_password_2024}
+      ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD:-redis_secure_password_2024}
+      MessageBroker__Host: rabbitmq
+      MessageBroker__Username: maas_admin
+      MessageBroker__Password: ${RABBITMQ_PASSWORD:-rabbitmq_secure_password_2024}
+      MessageBroker__VirtualHost: maas
+      Email__SmtpHost: ${SMTP_HOST:-smtp.gmail.com}
+      Email__SmtpPort: ${SMTP_PORT:-587}
+      Email__SmtpUser: ${SMTP_USER:-your-email@gmail.com}
+      Email__SmtpPassword: ${SMTP_PASSWORD:-your-app-password}
+      Email__FromAddress: ${EMAIL_FROM:-noreply@maas-platform.com}
+      SMS__Provider: ${SMS_PROVIDER:-twilio}
+      SMS__AccountSid: ${TWILIO_ACCOUNT_SID:-your-account-sid}
+      SMS__AuthToken: ${TWILIO_AUTH_TOKEN:-your-auth-token}
+      SMS__FromNumber: ${TWILIO_FROM_NUMBER:-+1234567890}
+      PushNotifications__FCM__ServerKey: ${FCM_SERVER_KEY:-your-fcm-server-key}
+      Jaeger__AgentHost: jaeger
+      Jaeger__AgentPort: 6831
+    ports:
+      - "5006:80"
+    networks:
+      - frontend
+      - backend
+      - database
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 384M
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+
+  analytics-service:
+    build:
+      context: ../../src/Services/AnalyticsService
+      dockerfile: Dockerfile
+    container_name: maas-analytics-service
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:80
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=maas_analytics;Username=maas_admin;Password=${POSTGRES_PASSWORD:-maas_secure_password_2024}
+      ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD:-redis_secure_password_2024}
+      MessageBroker__Host: rabbitmq
+      MessageBroker__Username: maas_admin
+      MessageBroker__Password: ${RABBITMQ_PASSWORD:-rabbitmq_secure_password_2024}
+      MessageBroker__VirtualHost: maas
+      Jaeger__AgentHost: jaeger
+      Jaeger__AgentPort: 6831
+    ports:
+      - "5007:80"
+    networks:
+      - frontend
+      - backend
+      - database
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 768M
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+
+  integration-service:
+    build:
+      context: ../../src/Services/IntegrationService
+      dockerfile: Dockerfile
+    container_name: maas-integration-service
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:80
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=maas_integration;Username=maas_admin;Password=${POSTGRES_PASSWORD:-maas_secure_password_2024}
+      ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD:-redis_secure_password_2024}
+      MessageBroker__Host: rabbitmq
+      MessageBroker__Username: maas_admin
+      MessageBroker__Password: ${RABBITMQ_PASSWORD:-rabbitmq_secure_password_2024}
+      MessageBroker__VirtualHost: maas
+      Jaeger__AgentHost: jaeger
+      Jaeger__AgentPort: 6831
+    ports:
+      - "5008:80"
+    networks:
+      - frontend
+      - backend
+      - database
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+
+  ###############################################################################
+  # ADMIN TOOLS
+  ###############################################################################
+
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: maas-pgadmin
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@maas-platform.com
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:-admin_secure_password_2024}
+      PGADMIN_CONFIG_SERVER_MODE: 'False'
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: 'False'
+    volumes:
+      - ./config/pgadmin-servers.json:/pgadmin4/servers.json:ro
+    ports:
+      - "5050:80"
+    networks:
+      - database
+    depends_on:
+      - postgres
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+
+  redis-commander:
+    image: rediscommander/redis-commander:latest
+    container_name: maas-redis-commander
+    restart: unless-stopped
+    environment:
+      REDIS_HOSTS: local:redis:6379:0:${REDIS_PASSWORD:-redis_secure_password_2024}
+    ports:
+      - "8082:8081"
+    networks:
+      - backend
+    depends_on:
+      - redis
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 128M
+
+  ###############################################################################
+  # OBSERVABILITY - TRACING
+  ###############################################################################
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.53
+    container_name: maas-jaeger
+    restart: unless-stopped
+    environment:
+      COLLECTOR_ZIPKIN_HOST_PORT: ":9411"
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "5775:5775/udp"  # accept zipkin.thrift over compact thrift protocol
+      - "6831:6831/udp"  # accept jaeger.thrift over compact thrift protocol
+      - "6832:6832/udp"  # accept jaeger.thrift over binary thrift protocol
+      - "5778:5778"      # serve configs
+      - "16686:16686"    # serve frontend
+      - "14250:14250"    # accept model.proto
+      - "14268:14268"    # accept jaeger.thrift directly from clients
+      - "14269:14269"    # admin port: health check at /
+      - "9411:9411"      # Zipkin compatible endpoint
+      - "4317:4317"      # OTLP gRPC
+      - "4318:4318"      # OTLP HTTP
+    networks:
+      - backend
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+
+  ###############################################################################
+  # OBSERVABILITY - METRICS
+  ###############################################################################
+
+  prometheus:
+    image: prom/prometheus:v2.48.1
+    container_name: maas-prometheus
+    restart: unless-stopped
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/usr/share/prometheus/console_libraries'
+      - '--web.console.templates=/usr/share/prometheus/consoles'
+      - '--storage.tsdb.retention.time=30d'
+      - '--web.enable-lifecycle'
+    volumes:
+      - ./config/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+    networks:
+      - backend
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 1G
+
+  grafana:
+    image: grafana/grafana:10.2.3
+    container_name: maas-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin_secure_password_2024}
+      GF_INSTALL_PLUGINS: grafana-piechart-panel,grafana-worldmap-panel
+      GF_SERVER_ROOT_URL: http://localhost:3000
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./config/grafana-datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml:ro
+      - ./config/grafana-dashboards.yml:/etc/grafana/provisioning/dashboards/dashboards.yml:ro
+    ports:
+      - "3000:3000"
+    networks:
+      - backend
+    depends_on:
+      - prometheus
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+
+  ###############################################################################
+  # OBSERVABILITY - LOGGING
+  ###############################################################################
+
+  loki:
+    image: grafana/loki:2.9.3
+    container_name: maas-loki
+    restart: unless-stopped
+    command: -config.file=/etc/loki/local-config.yaml
+    volumes:
+      - loki_data:/loki
+      - ./config/loki-config.yml:/etc/loki/local-config.yaml:ro
+    ports:
+      - "3100:3100"
+    networks:
+      - backend
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+
+  promtail:
+    image: grafana/promtail:2.9.3
+    container_name: maas-promtail
+    restart: unless-stopped
+    volumes:
+      - /var/log:/var/log:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - ./config/promtail-config.yml:/etc/promtail/config.yml:ro
+    command: -config.file=/etc/promtail/config.yml
+    networks:
+      - backend
+    depends_on:
+      - loki
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
