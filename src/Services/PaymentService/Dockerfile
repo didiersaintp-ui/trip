@@ -25,7 +25,7 @@ FROM build AS publish
 RUN dotnet publish "PaymentService.API.csproj" -c Release -o /app/publish /p:UseAppHost=false
 
 # Use the official .NET runtime image for running
-FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
 
 # Create non-root user for security
