@@ -68,7 +68,7 @@ jobs:
           fi
 
       - name: Upload test results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         if: always()
         with:
           name: test-results-${{ matrix.service }}
@@ -173,7 +173,7 @@ jobs:
             --artifacts ./BenchmarkDotNet.Artifacts
 
       - name: Upload benchmark results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: benchmark-results
           path: BenchmarkDotNet.Artifacts/results/
@@ -224,14 +224,14 @@ jobs:
           BASE_URL: http://localhost:3000
 
       - name: Upload test results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         if: always()
         with:
           name: e2e-test-results
           path: tests/E2ETests/test-results/
 
       - name: Upload Playwright report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         if: always()
         with:
           name: playwright-report
@@ -265,7 +265,7 @@ jobs:
           BASE_URL: http://localhost:8080
 
       - name: Upload load test results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: load-test-results
           path: |
@@ -312,7 +312,7 @@ jobs:
             --enableRetired
 
       - name: Upload security reports
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: security-reports
           path: reports/
@@ -364,7 +364,7 @@ jobs:
             -historydir:"./coverage-history"
 
       - name: Upload coverage report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: coverage-report
           path: ./coverage-report
