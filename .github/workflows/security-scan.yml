@@ -134,7 +134,7 @@ jobs:
           category: trivy-container-${{ matrix.service }}
 
       - name: Run Grype vulnerability scanner
-        uses: anchore/scan-action@v3
+        uses: anchore/scan-action@v7
         id: grype
         with:
           image: '${{ matrix.service }}:scan'

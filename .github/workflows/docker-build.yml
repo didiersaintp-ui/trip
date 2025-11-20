@@ -128,7 +128,7 @@ jobs:
         continue-on-error: true
 
       - name: Scan image with Grype
-        uses: anchore/scan-action@v3
+        uses: anchore/scan-action@v7
         id: grype
         with:
           image: ${{ env.IMAGE_TAG }}
